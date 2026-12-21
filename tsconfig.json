@@ -2,7 +2,9 @@
   "files": [],
   "references": [
     { "path": "./packages/core" },
+    { "path": "./packages/bridge" },
     { "path": "./packages/daemon" },
+    { "path": "./packages/extension" },
     { "path": "./packages/cli" }
   ]
 }
