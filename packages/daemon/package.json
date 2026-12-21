@@ -1,0 +1,25 @@
+{
+  "name": "@websmith/daemon",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Authenticated local loopback Daemon for websmith",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@websmith/core": "workspace:*",
+    "zod": "^3.25.0"
+  }
+}

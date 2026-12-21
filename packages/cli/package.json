@@ -1,0 +1,29 @@
+{
+  "name": "@websmith/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CLI for websmith",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "websmith": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc -b && node --input-type=module -e \"import { chmodSync } from 'node:fs'; chmodSync('dist/bin.js', 0o755);\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@websmith/core": "workspace:*",
+    "@websmith/daemon": "workspace:*"
+  }
+}

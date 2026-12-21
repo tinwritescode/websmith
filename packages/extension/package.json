@@ -1,0 +1,30 @@
+{
+  "name": "@websmith/extension",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Install-once MV3 WebExtension (Chromium and Firefox) for websmith using the native userScripts API",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b && node dist/build-extension.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@websmith/bridge": "workspace:*",
+    "esbuild": "^0.25.5",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@websmith/core": "workspace:*",
+    "@websmith/daemon": "workspace:*"
+  }
+}
