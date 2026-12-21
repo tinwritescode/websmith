@@ -150,7 +150,8 @@ describe("apps.list and apps.open Capabilities", () => {
       },
     });
 
-    // 3. Git Tree Compare PR target -> `open git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42`
+    // 3. Git Tree Compare PR target -> `<urlOpener> git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42`
+    const expectedUrlOpener = process.platform === "linux" ? "xdg-open" : "open";
     const gtcPrRes = await env.callCapability("apps.open", {
       appId: "git-tree-compare",
       target: {
@@ -165,7 +166,7 @@ describe("apps.list and apps.open Capabilities", () => {
       result: {
         launched: true,
         appId: "git-tree-compare",
-        command: "open",
+        command: expectedUrlOpener,
         args: ["git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42"],
         url: "git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42",
       },
@@ -174,7 +175,10 @@ describe("apps.list and apps.open Capabilities", () => {
     expect(env.recorded).toEqual([
       { command: "zed", args: [canonicalRepoDir] },
       { command: "open", args: ["-n", "-a", "git-tree-compare", "--args", canonicalRepoDir] },
-      { command: "open", args: ["git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42"] },
+      {
+        command: expectedUrlOpener,
+        args: ["git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42"],
+      },
     ]);
   });
 
