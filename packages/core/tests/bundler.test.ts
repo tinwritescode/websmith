@@ -140,10 +140,27 @@ const tree = <button className="ws-btn">{greeting.label}</button>;
     await writeFile(
       fakeBridgePath,
       `export const bridge = {
+  scriptId: "test",
   call(cap: string) {
     return \`called:\${cap}\`;
   },
+  log() {},
+  onEvent() {
+    return () => {};
+  },
 };
+export function createBridge() {
+  return bridge;
+}
+export function mountShadow() {
+  return { host: null, shadow: null, root: null, unmount() {} };
+}
+export function onNavigate() {
+  return () => {};
+}
+export function installGlobalErrorHandlers() {
+  return () => {};
+}
 `,
       "utf8",
     );

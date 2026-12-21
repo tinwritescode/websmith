@@ -22,6 +22,10 @@ import {
   type WorkspaceConfig,
   WorkspaceConfigSchema,
 } from "./schemas.js";
+import {
+  STARTER_GITHUB_LAUNCHER_FILES,
+  STARTER_GITHUB_LAUNCHER_MANIFEST,
+} from "./templates/github-launcher.js";
 
 export const DEFAULT_WORKSPACE_DIR = "~/websmith-scripts";
 export const WORKSPACE_CONFIG_FILENAME = "config.json";
@@ -36,41 +40,6 @@ node_modules/
 *.log
 .env
 .env.*
-`;
-
-const STARTER_GITHUB_LAUNCHER_MANIFEST: Manifest = {
-  id: "github-launcher",
-  name: "GitHub Launcher",
-  version: "0.1.0",
-  enabled: true,
-  description: "Launch local apps (Zed, Git Tree Compare) from GitHub repository and PR pages.",
-  matches: ["https://github.com/*"],
-  runAt: "document_idle",
-  capabilities: [
-    "repos.find",
-    "repos.link",
-    "repos.unlink",
-    "repos.pin",
-    "repos.pickFolder",
-    "repos.clone",
-    "apps.open",
-    "apps.list",
-  ],
-  entry: "index.ts",
-};
-
-const STARTER_GITHUB_LAUNCHER_ENTRY = `// Starter GitHub Launcher Script scaffolded by \`websmith init\`.
-// Full UI implementation ships in the flagship github-launcher Script.
-
-export function initGithubLauncher(): void {
-  if (typeof document === "undefined") {
-    return;
-  }
-  const root = document.documentElement;
-  root.dataset.websmithGithubLauncher = "ready";
-}
-
-initGithubLauncher();
 `;
 
 async function pathExists(targetPath: string): Promise<boolean> {
@@ -165,7 +134,6 @@ export async function initWorkspace(
 
   const starterDir = path.join(scriptsDir, STARTER_GITHUB_LAUNCHER_MANIFEST.id);
   const starterManifestPath = path.join(starterDir, SCRIPT_MANIFEST_FILENAME);
-  const starterEntryPath = path.join(starterDir, STARTER_GITHUB_LAUNCHER_MANIFEST.entry);
 
   let createdStarterScript = false;
   if (!(await pathExists(starterDir))) {
@@ -175,7 +143,11 @@ export async function initWorkspace(
       `${JSON.stringify(STARTER_GITHUB_LAUNCHER_MANIFEST, null, 2)}\n`,
       "utf8",
     );
-    await writeFile(starterEntryPath, STARTER_GITHUB_LAUNCHER_ENTRY, "utf8");
+    for (const file of STARTER_GITHUB_LAUNCHER_FILES) {
+      const destPath = path.join(starterDir, file.path);
+      await mkdir(path.dirname(destPath), { recursive: true });
+      await writeFile(destPath, file.content, "utf8");
+    }
     createdStarterScript = true;
   }
 
