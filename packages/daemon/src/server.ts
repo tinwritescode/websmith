@@ -28,15 +28,23 @@ import {
   ZodError,
 } from "@websmith/core";
 import { z } from "zod";
+import { registerAppCapabilities } from "./capabilities/apps.js";
 import { createHttpFetchCapability } from "./capabilities/http-fetch.js";
 import {
   type CapabilityContext,
   type CapabilityRegistry,
   createCapabilityRegistry,
 } from "./capabilities/registry.js";
+import {
+  type CloneUrlResolver,
+  createCloneStatusRoute,
+  createCloneTracker,
+  registerRepoCapabilities,
+} from "./capabilities/repos.js";
 import { createStorageCapabilities } from "./capabilities/storage.js";
 import { createCustomActionLoader } from "./custom-actions/loader.js";
 import { type LogAppendInput, LogBuffer } from "./log-buffer.js";
+import { createRepoIndex } from "./repos/repo-index.js";
 import { SseHub } from "./sse.js";
 import {
   createDefaultOsRunner,
@@ -92,6 +100,7 @@ export interface CreateDaemonOptions {
   readonly registry?: CapabilityRegistry;
   readonly osRunner?: OsRunner;
   readonly fetchImpl?: typeof fetch;
+  readonly resolveCloneUrl?: CloneUrlResolver;
   readonly bridgeEntryPath?: string;
   readonly maxLogsPerScript?: number;
   readonly maxTotalLogs?: number;
@@ -315,6 +324,16 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
   registry.onReload(async () => {
     await customActionLoader.reload();
   });
+  const repoIndex = createRepoIndex();
+  const cloneTracker = createCloneTracker();
+  if (!options.registry) {
+    registerRepoCapabilities(registry, {
+      repoIndex,
+      cloneTracker,
+      resolveCloneUrl: options.resolveCloneUrl,
+    });
+    registerAppCapabilities(registry);
+  }
   const osRunner = options.osRunner ?? createDefaultOsRunner();
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const logBuffer = new LogBuffer({
@@ -324,7 +343,10 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
   const sseHub = new SseHub({
     heartbeatIntervalMs: options.heartbeatIntervalMs,
   });
-  const extraRoutes = options.extraRoutes ?? [];
+  const extraRoutes: readonly DaemonExtraRoute[] = [
+    createCloneStatusRoute(cloneTracker),
+    ...(options.extraRoutes ?? []),
+  ];
   const runWorkspaceMutation = createSerialQueue();
   const runLocalConfigWrite = createSerialQueue();
 
