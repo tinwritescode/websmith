@@ -81,6 +81,19 @@ describe("websmith skill install", () => {
     expect(installedContent).toBe(sourceContent);
     expect(installedContent).toContain("name: websmith");
 
+    // Validate YAML frontmatter formatting (no blank line after opening ---, properly indented folded description)
+    const frontmatterMatch = /^---\n([\s\S]*?)\n---\n/.exec(sourceContent);
+    expect(frontmatterMatch, "SKILL.md must begin with valid YAML frontmatter").not.toBeNull();
+    const frontmatterLines = (frontmatterMatch?.[1] ?? "").split("\n");
+    expect(frontmatterLines[0]).toBe("name: websmith");
+    expect(frontmatterLines[1]).toBe("description: >");
+    expect(frontmatterLines.length).toBeGreaterThan(2);
+    for (const continuationLine of frontmatterLines.slice(2)) {
+      expect(continuationLine).toMatch(/^ {2}\S/);
+    }
+    expect(sourceContent).not.toContain(".innerHTML");
+    expect(sourceContent).not.toContain('e.g. `"clone.progress"`, `"scripts.updated"`');
+
     // Mutate installed copy, then re-run to verify idempotent overwrite
     await writeFile(expectedSkillPath, "stale content", "utf8");
     const second = captureIo();

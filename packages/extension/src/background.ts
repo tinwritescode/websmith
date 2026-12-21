@@ -141,6 +141,17 @@ function toRegisteredUserScript(bundle: ScriptBundleItem): RegisteredUserScript 
   };
 }
 
+function isLoopbackPairPageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === "http:" && parsed.hostname === "127.0.0.1" && parsed.pathname === "/pair"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function authHeaders(pairingToken: string, extra?: Record<string, string>): Record<string, string> {
   return {
     Authorization: `Bearer ${pairingToken}`,
@@ -220,9 +231,11 @@ export function createBackgroundController(
         } else if (status === "unauthorized") {
           daemonReachable = false;
           lastError = detail ?? "Pairing Token rejected by Daemon";
-        } else if (status === "disconnected" && detail) {
+        } else if (status === "disconnected") {
           daemonReachable = false;
-          lastError = detail;
+          if (detail) {
+            lastError = detail;
+          }
         }
       },
     });
@@ -233,6 +246,17 @@ export function createBackgroundController(
     await api.alarms.create(SYNC_ALARM_NAME, {
       periodInMinutes: syncAlarmPeriodMinutes,
     });
+  }
+
+  async function hasUserScriptsPermission(): Promise<boolean> {
+    if (!api.permissions?.contains) {
+      return true;
+    }
+    try {
+      return await api.permissions.contains({ permissions: ["userScripts"] });
+    } catch {
+      return true;
+    }
   }
 
   async function ensureUserScriptWorldConfigured(): Promise<void> {
@@ -249,9 +273,11 @@ export function createBackgroundController(
     if (!config) {
       scriptsById.clear();
       registeredSignatures.clear();
-      const existing = await api.userScripts.getScripts();
-      if (existing.length > 0) {
-        await api.userScripts.unregister({ ids: existing.map((s) => s.id) });
+      if (await hasUserScriptsPermission()) {
+        const existing = await api.userScripts.getScripts();
+        if (existing.length > 0) {
+          await api.userScripts.unregister({ ids: existing.map((s) => s.id) });
+        }
       }
       daemonReachable = false;
       return { ok: false, revision, registeredCount: 0, error: "Not paired with Daemon" };
@@ -301,6 +327,17 @@ export function createBackgroundController(
       }
       for (const bundle of bundlesPayload.scripts) {
         scriptsById.set(bundle.id, bundle.manifest);
+      }
+
+      if (!(await hasUserScriptsPermission())) {
+        registeredSignatures.clear();
+        lastError = 'Grant the "User Scripts" permission in the extension popup to inject Scripts.';
+        return {
+          ok: false,
+          revision,
+          registeredCount: 0,
+          error: lastError,
+        };
       }
 
       await ensureUserScriptWorldConfigured();
@@ -390,9 +427,12 @@ export function createBackgroundController(
     }
   }
 
-  function matchesAnyEnabledScript(url: string): boolean {
+  function matchesAnyEnabledScript(url: string, requiredCapability?: string): boolean {
     for (const manifest of scriptsById.values()) {
       if (!manifest.enabled) {
+        continue;
+      }
+      if (requiredCapability && !manifest.capabilities.includes(requiredCapability)) {
         continue;
       }
       if (matchesUrl(url, manifest.matches, manifest.excludeMatches)) {
@@ -407,12 +447,13 @@ export function createBackgroundController(
       type: "websmith:event",
       event,
     };
+    const requiredCapability = event.type === "clone.progress" ? "repos.clone" : undefined;
 
     const deliveredTabIds = new Set<number>();
 
     for (const port of [...eventPorts]) {
       const senderUrl = port.sender?.tab?.url ?? port.sender?.url;
-      if (!senderUrl || !matchesAnyEnabledScript(senderUrl)) {
+      if (!senderUrl || !matchesAnyEnabledScript(senderUrl, requiredCapability)) {
         continue;
       }
       try {
@@ -434,7 +475,7 @@ export function createBackgroundController(
       if (deliveredTabIds.has(tab.id) || !tab.url) {
         continue;
       }
-      if (!matchesAnyEnabledScript(tab.url)) {
+      if (!matchesAnyEnabledScript(tab.url, requiredCapability)) {
         continue;
       }
       await api.tabs.sendMessage(tab.id, pushMessage).catch(() => {
@@ -495,13 +536,14 @@ export function createBackgroundController(
       };
     }
 
-    const effectiveUrl = sender.tab?.url ?? sender.url ?? message.url;
+    const effectiveUrl = sender.tab?.url ?? sender.url;
     if (!effectiveUrl) {
       return {
         ok: false,
         error: {
-          code: "MISSING_URL",
-          message: "Could not determine sender page URL for capability call",
+          code: "FORBIDDEN",
+          message: "Forbidden (403): browser-verified sender URL is required for capability calls",
+          details: { status: 403 },
         },
       };
     }
@@ -702,9 +744,11 @@ export function createBackgroundController(
     scriptsById.clear();
     registeredSignatures.clear();
     await api.storage.local.remove(STORAGE_CONFIG_KEY);
-    const existing = await api.userScripts.getScripts();
-    if (existing.length > 0) {
-      await api.userScripts.unregister({ ids: existing.map((s) => s.id) });
+    if (await hasUserScriptsPermission()) {
+      const existing = await api.userScripts.getScripts();
+      if (existing.length > 0) {
+        await api.userScripts.unregister({ ids: existing.map((s) => s.id) });
+      }
     }
   }
 
@@ -738,9 +782,12 @@ export function createBackgroundController(
           matchesUrl(activeTabUrl, manifest.matches, manifest.excludeMatches),
       }));
 
+    const userScriptsPermissionGranted = await hasUserScriptsPermission();
+
     return {
       paired: config !== null,
       connected: config !== null && (sseStatus === "connected" || daemonReachable),
+      userScriptsPermissionGranted,
       daemonUrl: config?.daemonUrl ?? DEFAULT_DAEMON_URL,
       revision,
       activeTabUrl,
@@ -936,9 +983,29 @@ export function createBackgroundController(
   const onTabUpdatedListener = (
     _tabId: number,
     changeInfo: WebExtTabChangeInfo,
-    _tab: WebExtTab,
+    tab: WebExtTab,
   ): void => {
     if (changeInfo.status !== "loading" && !changeInfo.url) {
+      return;
+    }
+    const candidateUrl = changeInfo.url ?? tab.url;
+    const parsedPair =
+      candidateUrl && isLoopbackPairPageUrl(candidateUrl) ? parsePairLink(candidateUrl) : null;
+    if (parsedPair && candidateUrl) {
+      void (async () => {
+        if (!config) {
+          await loadStoredConfig();
+        }
+        if (
+          config &&
+          config.daemonUrl === parsedPair.daemonUrl &&
+          config.pairingToken === parsedPair.pairingToken &&
+          daemonReachable
+        ) {
+          return;
+        }
+        await pairFromLink(candidateUrl);
+      })();
       return;
     }
     void (async () => {

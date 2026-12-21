@@ -15,8 +15,6 @@ export const STARTER_GITHUB_LAUNCHER_MANIFEST: Manifest = {
   runAt: "document_idle",
   capabilities: [
     "repos.find",
-    "repos.link",
-    "repos.unlink",
     "repos.pin",
     "repos.pickFolder",
     "repos.clone",
@@ -335,7 +333,7 @@ export function resolveActiveMatch<T extends ResolvableMatch>(
   if (primary) {
     return primary;
   }
-  return matches.find((m) => m.exists) ?? matches[0] ?? null;
+  return matches.find((m) => m.exists !== false) ?? null;
 }
 
 export function findMountPlacement(
@@ -1332,6 +1330,7 @@ export function initGithubLauncher(): () => void {
   let syncSeq = 0;
   let mounted: MountedShadow | null = null;
   let currentTarget: Element | null = null;
+  let currentUrl: string | null = null;
   let currentPageKey: string | null = null;
   let inflightLoad: Promise<void> | null = null;
   let state: LauncherState | null = null;
@@ -1471,7 +1470,7 @@ export function initGithubLauncher(): () => void {
           kind: "pr",
           repo: page.repo,
           pr: page.pr,
-          ...(activeMatch ? { path: activeMatch.path } : {}),
+          ...(activeMatch && activeMatch.exists !== false ? { path: activeMatch.path } : {}),
           ...(page.headBranch ? { branch: page.headBranch } : {}),
         },
       });
@@ -1717,9 +1716,11 @@ export function initGithubLauncher(): () => void {
       return;
     }
 
+    currentUrl = window.location.href;
+
     let parsedUrl: URL;
     try {
-      parsedUrl = new URL(window.location.href);
+      parsedUrl = new URL(currentUrl);
     } catch {
       unmountUi();
       state = null;
@@ -1830,6 +1831,10 @@ export function initGithubLauncher(): () => void {
       queueMicrotask(() => {
         mutationScheduled = false;
         if (disposed) {
+          return;
+        }
+        if (window.location.href !== currentUrl) {
+          syncPage();
           return;
         }
         if (!state) {

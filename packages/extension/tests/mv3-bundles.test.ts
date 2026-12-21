@@ -63,18 +63,24 @@ describe("MV3 Extension build output (Chromium & Firefox)", () => {
 
     for (const manifest of [chromiumManifest, firefoxManifest]) {
       expect(manifest.manifest_version).toBe(3);
-      expect(manifest.permissions).toEqual(
-        expect.arrayContaining(["userScripts", "storage", "alarms", "tabs"]),
-      );
-      expect(manifest.host_permissions).toEqual(["http://127.0.0.1/*"]);
+      expect(manifest.permissions).toEqual(expect.arrayContaining(["storage", "alarms", "tabs"]));
+      expect(manifest.host_permissions).toEqual([
+        "http://127.0.0.1/*",
+        "http://*/*",
+        "https://*/*",
+      ]);
       expect(manifest.action).toMatchObject({ default_popup: "popup.html" });
     }
 
+    expect(chromiumManifest.permissions).toContain("userScripts");
+    expect(chromiumManifest.optional_permissions).toBeUndefined();
     expect(chromiumManifest.background).toEqual({
       service_worker: "background.js",
       type: "module",
     });
 
+    expect(firefoxManifest.permissions).not.toContain("userScripts");
+    expect(firefoxManifest.optional_permissions).toEqual(["userScripts"]);
     expect(firefoxManifest.background).toEqual({
       scripts: ["background.js"],
       type: "module",

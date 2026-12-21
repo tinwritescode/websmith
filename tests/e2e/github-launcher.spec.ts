@@ -412,3 +412,54 @@ test("7. config-driven extra app added to Workspace config.json appears automati
     args: [clonePath],
   });
 });
+
+test("8. PR Open in Git Tree Compare succeeds with stale manual link and SPA navigation works without turbo:* events", async ({
+  page,
+}) => {
+  const env = getEnv();
+
+  // Configure a stale (deleted) manual link for this repo in Local Config
+  const localCfg = JSON.parse(await readFile(env.localConfigPath, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  localCfg.manualLinks = { "tinwritescode/c3-ts": ["/nonexistent/deleted-manual-folder"] };
+  localCfg.pinnedDefaults = { "tinwritescode/c3-ts": "/nonexistent/deleted-manual-folder" };
+  await writeFile(env.localConfigPath, `${JSON.stringify(localCfg, null, 2)}\n`, "utf8");
+
+  await env.attachToPage(page);
+  await page.goto("https://github.com/tinwritescode/c3-ts/pull/42");
+  await expect(page.locator(`${SHADOW_HOST} [data-ws-loaded="true"]`)).toBeVisible();
+
+  // Clicking "Open in Git Tree Compare" on PR page must succeed even with a stale manual link
+  await page.locator(PR_DIFF_BTN).click();
+  await expect.poll(() => env.osCalls.length).toBe(1);
+  expect(env.osCalls[0]).toEqual({
+    command: process.platform === "linux" ? "xdg-open" : "open",
+    args: ["git-tree-compare://open?repo=tinwritescode/c3-ts&pr=42"],
+  });
+
+  // Simulate MAIN-world SPA navigation (history.pushState + DOM swap WITHOUT turbo:* events)
+  await page.evaluate(() => {
+    const nativePushState = History.prototype.pushState;
+    nativePushState.call(window.history, {}, "", "/tinwritescode/c3-ts");
+    const main = document.querySelector("main");
+    if (main) {
+      main.innerHTML = `<div class="file-navigation"><button data-testid="code-button">Code</button></div>`;
+    }
+  });
+  await expect(page.locator(`${SHADOW_HOST} [data-ws-page-kind="repo"]`)).toBeVisible();
+  await expect(page.locator(PR_DIFF_BTN)).toHaveCount(0);
+
+  // Navigate back to PR without turbo:* events
+  await page.evaluate(() => {
+    const nativePushState = History.prototype.pushState;
+    nativePushState.call(window.history, {}, "", "/tinwritescode/c3-ts/pull/42");
+    const main = document.querySelector("main");
+    if (main) {
+      main.innerHTML = `<div id="partial-discussion-header"><div class="gh-header-actions"></div><span class="commit-ref head-ref">feat/web-redesign</span></div>`;
+    }
+  });
+  await expect(page.locator(`${SHADOW_HOST} [data-ws-page-kind="pr"]`)).toBeVisible();
+  await expect(page.locator(PR_DIFF_BTN)).toBeVisible();
+});

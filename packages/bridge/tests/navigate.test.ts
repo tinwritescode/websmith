@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { onNavigate } from "../src/index.js";
-import { FakeWindow } from "./dom-fixture.js";
+import { FakeWindow, TrackedEventTarget } from "./dom-fixture.js";
 
 describe("Bridge SDK — onNavigate", () => {
   it("tracks pushState, replaceState, popstate, hashchange, turbo:load, turbo:render, and pjax:end with URL deduplication and zero leaked listeners", () => {
@@ -73,5 +73,65 @@ describe("Bridge SDK — onNavigate", () => {
     expect(win.document.totalListenerCount()).toBe(0);
     expect(win.history.pushState).toBe(originalPushState);
     expect(win.history.replaceState).toBe(originalReplaceState);
+  });
+
+  it("detects MAIN-world SPA navigations via window.navigation navigatesuccess and MutationObserver fallback without turbo:* events", () => {
+    const win = new FakeWindow("https://github.com/tinwritescode/websmith");
+    const navigation = new TrackedEventTarget();
+    (win as unknown as { navigation: TrackedEventTarget }).navigation = navigation;
+
+    const observers: Array<{
+      callback: () => void;
+      observedTarget: unknown;
+      disconnected: boolean;
+    }> = [];
+
+    class FakeMutationObserver {
+      readonly record: { callback: () => void; observedTarget: unknown; disconnected: boolean };
+
+      constructor(callback: () => void) {
+        this.record = { callback, observedTarget: null, disconnected: false };
+        observers.push(this.record);
+      }
+
+      observe(target: unknown): void {
+        this.record.observedTarget = target;
+      }
+
+      disconnect(): void {
+        this.record.disconnected = true;
+      }
+    }
+
+    const seen: string[] = [];
+    const off = onNavigate((url) => seen.push(url.href), {
+      window: win,
+      document: win.document,
+      MutationObserver: FakeMutationObserver,
+    });
+
+    expect(observers).toHaveLength(1);
+    expect(observers[0]?.observedTarget).toBe(win.document.documentElement);
+    expect(navigation.totalListenerCount()).toBe(1);
+
+    // 1. Navigation API navigatesuccess detects URL transition without turbo:* or patched pushState
+    win.location.href = "https://github.com/tinwritescode/websmith/pull/42";
+    navigation.dispatchEvent(new Event("navigatesuccess"));
+    expect(seen).toEqual(["https://github.com/tinwritescode/websmith/pull/42"]);
+
+    // 2. MutationObserver fallback detects URL transition when MAIN world mutated URL + DOM with zero events
+    win.location.href = "https://github.com/tinwritescode/websmith/issues/99";
+    observers[0]?.callback();
+    // Duplicate mutation on same URL is deduplicated
+    observers[0]?.callback();
+    expect(seen).toEqual([
+      "https://github.com/tinwritescode/websmith/pull/42",
+      "https://github.com/tinwritescode/websmith/issues/99",
+    ]);
+
+    // 3. Teardown removes navigatesuccess listener and disconnects MutationObserver
+    off();
+    expect(navigation.totalListenerCount()).toBe(0);
+    expect(observers[0]?.disconnected).toBe(true);
   });
 });

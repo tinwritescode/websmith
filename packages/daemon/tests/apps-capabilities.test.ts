@@ -305,6 +305,56 @@ describe("apps.list and apps.open Capabilities", () => {
     expect(env.recorded).toHaveLength(0);
   });
 
+  it("does not fail PR deep links when an unused stale target.path is passed, while still validating target.path when prTarget uses {path}", async () => {
+    const env = await setupDaemonWithMockOs({
+      customApps: [
+        {
+          id: "path-pr-app",
+          name: "Path PR App",
+          kind: "custom",
+          prTarget: {
+            command: "path-pr-tool",
+            args: ["--path", "{path}", "--pr", "{pr}"],
+          },
+        },
+      ],
+    });
+    const stalePath = path.join(env.root, "deleted-manual-folder");
+
+    // git-tree-compare PR deep link does not use {path}, so stale path must NOT block launch
+    const gtcPr = await env.callCapability("apps.open", {
+      appId: "git-tree-compare",
+      target: {
+        kind: "pr",
+        repo: "tinwritescode/c3-ts",
+        pr: 99,
+        path: stalePath,
+      },
+    });
+    expect(gtcPr.status).toBe(200);
+    expect(gtcPr.body).toMatchObject({
+      ok: true,
+      result: {
+        launched: true,
+        appId: "git-tree-compare",
+        url: "git-tree-compare://open?repo=tinwritescode/c3-ts&pr=99",
+      },
+    });
+
+    // App whose prTarget uses {path} still validates target.path and rejects missing directories
+    const pathPr = await env.callCapability("apps.open", {
+      appId: "path-pr-app",
+      target: {
+        kind: "pr",
+        repo: "tinwritescode/c3-ts",
+        pr: 99,
+        path: stalePath,
+      },
+    });
+    expect(pathPr.status).toBe(400);
+    expect(pathPr.body).toMatchObject({ ok: false, code: "INVALID_PATH" });
+  });
+
   it("reports APP_LAUNCH_FAILED when osRunner returns a non-zero exit code", async () => {
     const env = await setupDaemonWithMockOs({
       osExitCode: 127,

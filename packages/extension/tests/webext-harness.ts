@@ -83,6 +83,11 @@ function createMessageHub() {
   };
 }
 
+export interface WebExtHarnessOptions {
+  readonly userScriptsPermissionGranted?: boolean;
+  readonly allowPermissionGrant?: boolean;
+}
+
 export interface WebExtHarness {
   readonly api: WebExtApi;
   readonly storageData: Map<string, unknown>;
@@ -90,7 +95,9 @@ export interface WebExtHarness {
   readonly createdAlarms: Map<string, { delayInMinutes?: number; periodInMinutes?: number }>;
   readonly reloadedTabIds: number[];
   readonly tabMessages: Array<{ tabId: number; message: unknown }>;
+  readonly permissionRequests: Array<{ permissions?: string[]; origins?: string[] }>;
   getWorldConfig(): UserScriptWorldConfig | null;
+  setUserScriptsPermission(granted: boolean): void;
   openTab(url: string, options?: { active?: boolean }): WebExtTab;
   navigateTab(tabId: number, url: string): void;
   setActiveTab(tabId: number): void;
@@ -106,6 +113,10 @@ export interface WebExtHarness {
     tabId: number,
     message: unknown,
   ): Promise<TResponse>;
+  sendRawMessageWithSender<TResponse = unknown>(
+    sender: WebExtMessageSender,
+    message: unknown,
+  ): Promise<TResponse>;
   /**
    * Simulates MV3 service-worker suspension & restart: clears runtime listeners
    * while preserving storage.local, open tabs, alarms, and registered userScripts!
@@ -113,7 +124,7 @@ export interface WebExtHarness {
   simulateWorkerRestart(): void;
 }
 
-export function createWebExtHarness(): WebExtHarness {
+export function createWebExtHarness(options: WebExtHarnessOptions = {}): WebExtHarness {
   const storageData = new Map<string, unknown>();
   const registeredScripts = new Map<string, RegisteredUserScript>();
   const createdAlarms = new Map<string, { delayInMinutes?: number; periodInMinutes?: number }>();
@@ -121,7 +132,10 @@ export function createWebExtHarness(): WebExtHarness {
   const reloadedTabIds: number[] = [];
   const tabMessages: Array<{ tabId: number; message: unknown }> = [];
   const tabMessageListeners = new Map<number, Set<(message: unknown) => void>>();
+  const permissionRequests: Array<{ permissions?: string[]; origins?: string[] }> = [];
 
+  let userScriptsPermissionGranted = options.userScriptsPermissionGranted ?? true;
+  const allowPermissionGrant = options.allowPermissionGrant ?? true;
   let worldConfig: UserScriptWorldConfig | null = null;
   let nextTabId = 1;
 
@@ -136,9 +150,15 @@ export function createWebExtHarness(): WebExtHarness {
   const api: WebExtApi = {
     userScripts: {
       async configureWorld(properties) {
+        if (!userScriptsPermissionGranted) {
+          throw new Error("userScripts permission is not granted");
+        }
         worldConfig = { ...properties };
       },
       async getScripts(filter) {
+        if (!userScriptsPermissionGranted) {
+          throw new Error("userScripts permission is not granted");
+        }
         const all = [...registeredScripts.values()];
         if (!filter?.ids) {
           return all;
@@ -147,6 +167,9 @@ export function createWebExtHarness(): WebExtHarness {
         return all.filter((s) => wanted.has(s.id));
       },
       async register(scripts) {
+        if (!userScriptsPermissionGranted) {
+          throw new Error("userScripts permission is not granted");
+        }
         for (const script of scripts) {
           if (registeredScripts.has(script.id)) {
             throw new Error(`Duplicate userScript id "${script.id}"`);
@@ -155,6 +178,9 @@ export function createWebExtHarness(): WebExtHarness {
         }
       },
       async update(scripts) {
+        if (!userScriptsPermissionGranted) {
+          throw new Error("userScripts permission is not granted");
+        }
         for (const script of scripts) {
           if (!registeredScripts.has(script.id)) {
             throw new Error(`Cannot update unregistered userScript "${script.id}"`);
@@ -163,6 +189,9 @@ export function createWebExtHarness(): WebExtHarness {
         }
       },
       async unregister(filter) {
+        if (!userScriptsPermissionGranted) {
+          throw new Error("userScripts permission is not granted");
+        }
         if (!filter?.ids) {
           registeredScripts.clear();
           return;
@@ -170,6 +199,29 @@ export function createWebExtHarness(): WebExtHarness {
         for (const id of filter.ids) {
           registeredScripts.delete(id);
         }
+      },
+    },
+
+    permissions: {
+      async contains(query) {
+        if (query.permissions?.includes("userScripts")) {
+          return userScriptsPermissionGranted;
+        }
+        return true;
+      },
+      async request(query) {
+        permissionRequests.push({
+          ...(query.permissions ? { permissions: [...query.permissions] } : {}),
+          ...(query.origins ? { origins: [...query.origins] } : {}),
+        });
+        if (query.permissions?.includes("userScripts")) {
+          if (allowPermissionGrant) {
+            userScriptsPermissionGranted = true;
+            return true;
+          }
+          return false;
+        }
+        return true;
       },
     },
 
@@ -271,8 +323,12 @@ export function createWebExtHarness(): WebExtHarness {
     createdAlarms,
     reloadedTabIds,
     tabMessages,
+    permissionRequests,
     getWorldConfig() {
       return worldConfig;
+    },
+    setUserScriptsPermission(granted: boolean) {
+      userScriptsPermissionGranted = granted;
     },
     openTab(url, options) {
       const active = options?.active ?? tabs.size === 0;
@@ -327,6 +383,12 @@ export function createWebExtHarness(): WebExtHarness {
         url: tab.url,
         frameId: 0,
       };
+      return (await userScriptMessageHub.dispatch(message, sender)) as TResponse;
+    },
+    async sendRawMessageWithSender<TResponse = unknown>(
+      sender: WebExtMessageSender,
+      message: unknown,
+    ): Promise<TResponse> {
       return (await userScriptMessageHub.dispatch(message, sender)) as TResponse;
     },
     createUserScriptTransport(tabId, options) {

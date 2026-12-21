@@ -51,6 +51,7 @@ Requires Firefox 136+.
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and select `packages/extension/dist/firefox/manifest.json`.
+3. Open the **websmith** Extension popup and click **Grant User Scripts Permission** (Firefox MV3 declares `userScripts` in `optional_permissions` and requires explicit user consent before injecting Scripts).
 
 #### Pair the Extension once
 
@@ -87,7 +88,7 @@ Script storage (`storage.get` / `storage.set` / `storage.delete`) and LaunchAgen
 
 - **Automatic clone & worktree matching:** Scans configured `scanRoots` for `.git` remotes and `git worktree list` entries, matching by normalized `owner/repo` even when the local folder was renamed (for example, `~/Coding/c3-nest` matching `tinwritescode/c3-ts`).
 - **Worktree selector & pinned defaults:** Switch between multiple local worktrees, pin a preferred default worktree per repository (`repos.pin`), and automatically prefer the worktree checked out on a PR's head branch.
-- **Finder folder linking:** Link any existing local directory outside your scan roots using macOS's native Finder picker (`repos.pickFolder` / `repos.link`), or unlink it anytime.
+- **Finder folder linking:** Link any existing local directory outside your scan roots using macOS's native Finder picker (`repos.pickFolder`), then open or pin it directly from the popover (`repos.pin`, `apps.open`, `apps.list`).
 - **One-click SSH cloning:** Clone missing repositories using your `cloneDefaults` (`ssh` by default, or `https` / `gh`) with live streamed progress (`clone.progress` events) and automatic app open on completion.
 - **Config-driven apps:** Ships ready for **Zed** (repo folders) and **Git Tree Compare** (repo folders and `git-tree-compare://open?repo={repo}&pr={pr}` PR deep links).
 
@@ -244,7 +245,7 @@ websmith skill install --dir /path/to/skills --json
 
 ## CLI Quick Reference
 
-All commands support `--json`, `--workspace <path>`, and `--local-config <path>`.
+All commands support `--json` and `--local-config <path>`. Workspace commands (`init`, `new`, `validate`, `build`, `list`, `status`, `daemon`) also accept `--workspace <path>` (Daemon-routed commands `deploy`, `toggle`, and `logs` target the Daemon configured in Local Config).
 
 ```bash
 websmith init [path]                    # Initialize Workspace and Local Config

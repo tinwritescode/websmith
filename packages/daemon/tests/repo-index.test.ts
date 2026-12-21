@@ -105,6 +105,11 @@ describe("GitHub remote URL normalization and repo slug validation", () => {
     expect(isValidRepoSlug("../evil")).toBe(false);
     expect(isValidRepoSlug("owner/..")).toBe(false);
     expect(isValidRepoSlug("owner/.")).toBe(false);
+    expect(isValidRepoSlug("--evil/repo")).toBe(false);
+    expect(isValidRepoSlug("owner/-evil")).toBe(false);
+    expect(isValidRepoSlug(".hidden/repo")).toBe(false);
+    expect(isValidRepoSlug("owner/.hidden")).toBe(false);
+    expect(isValidRepoSlug("owner/a..b")).toBe(false);
     expect(isValidRepoSlug("owner/repo/extra")).toBe(false);
     expect(isValidRepoSlug("owner/repo;rm -rf /")).toBe(false);
     expect(isValidRepoSlug("")).toBe(false);

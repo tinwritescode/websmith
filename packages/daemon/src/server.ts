@@ -169,6 +169,32 @@ function isTokenValid(provided: string | null, expectedHash: Buffer): boolean {
   return crypto.timingSafeEqual(providedHash, expectedHash);
 }
 
+function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
+  res.writeHead(statusCode, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": Buffer.byteLength(html, "utf8"),
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+  });
+  res.end(html);
+}
+
+const PAIR_PAGE_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>websmith — Extension Pairing</title>
+  </head>
+  <body>
+    <main>
+      <h1>websmith Extension Pairing</h1>
+      <p>If the websmith browser Extension is installed, it will pair with your local Daemon automatically.</p>
+      <p>If not paired automatically, open the websmith Extension popup and paste your Pairing Token from <code>~/.config/websmith/local.json</code>.</p>
+    </main>
+  </body>
+</html>
+`;
+
 function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(statusCode, {
@@ -280,16 +306,19 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
   const localConfigPath = resolveLocalConfigPath(options.localConfigPath);
   const localStateDir = resolveLocalStateDir(localConfigPath);
   const existingLocalConfig: LocalConfig | null =
-    options.workspacePath && options.pairingToken
+    options.workspacePath !== undefined && options.pairingToken !== undefined
       ? await tryReadLocalConfig(localConfigPath)
       : await readLocalConfig(localConfigPath);
 
-  const workspacePath = path.resolve(
-    expandHome(options.workspacePath ?? existingLocalConfig?.workspacePath ?? ""),
-  );
-  if (!workspacePath) {
+  const rawWorkspacePath = (
+    options.workspacePath ??
+    existingLocalConfig?.workspacePath ??
+    ""
+  ).trim();
+  if (!rawWorkspacePath) {
     throw new Error("Workspace path is required to start the Daemon");
   }
+  const workspacePath = path.resolve(expandHome(rawWorkspacePath));
 
   const rawPairingToken = options.pairingToken ?? existingLocalConfig?.pairingToken;
   if (!rawPairingToken || rawPairingToken.trim().length === 0) {
@@ -578,8 +607,8 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
       );
     }
 
-    const allowedCapabilities = bundle.manifest.capabilities as readonly string[];
-    if (!allowedCapabilities.includes(body.capability)) {
+    const allowedCapabilities = new Set<string>(bundle.manifest.capabilities);
+    if (!allowedCapabilities.has(body.capability)) {
       throw new DaemonError(
         403,
         "CAPABILITY_NOT_ALLOWED",
@@ -591,6 +620,8 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
     const ctx: CapabilityContext = {
       scriptId: body.scriptId,
       url: body.url,
+      allowedCapabilities,
+      hasCapability: (cap) => allowedCapabilities.has(cap),
       workspacePath,
       localConfigPath,
       localStateDir,
@@ -678,7 +709,7 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
     const requestUrl = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}:${boundPort || 80}`);
     const pathname = requestUrl.pathname;
 
-    // 1. Public health endpoint (never leaks secrets)
+    // 1. Public endpoints (never leak secrets)
     if (method === "GET" && pathname === "/health") {
       sendJson(res, 200, {
         ok: true,
@@ -686,6 +717,11 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
         port: boundPort,
         revision,
       });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/pair") {
+      sendHtml(res, 200, PAIR_PAGE_HTML);
       return;
     }
 

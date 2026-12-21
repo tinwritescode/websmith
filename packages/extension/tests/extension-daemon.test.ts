@@ -15,7 +15,9 @@ import { z } from "zod";
 import {
   type BackgroundController,
   createBackgroundController,
+  createBrowserWebExtApi,
   createPopupController,
+  parsePairLink,
 } from "../src/index.js";
 import { createWebExtHarness } from "./webext-harness.js";
 
@@ -196,6 +198,27 @@ describe("MV3 Extension + Bridge SDK against live loopback Daemon", () => {
       code: "URL_NOT_MATCHED",
     });
 
+    // 3b. Missing browser-verified sender URL is rejected with 403 even if message.url is set
+    const unverifiedSenderAttempt = await harness.sendRawMessageWithSender<{
+      ok: boolean;
+      error?: { code: string; details?: { status?: number } };
+    }>(
+      {},
+      {
+        type: "websmith:bridge.call",
+        scriptId: "docs-helper",
+        url: "https://docs.example.com/spoofed",
+        capability: "apps.list",
+      },
+    );
+    expect(unverifiedSenderAttempt).toMatchObject({
+      ok: false,
+      error: {
+        code: "FORBIDDEN",
+        details: { status: 403 },
+      },
+    });
+
     // 4. User script cannot invoke extension-only popup commands
     const popupAttemptFromPage = await harness.sendRawUserScriptMessage<{
       ok: boolean;
@@ -303,7 +326,17 @@ describe("MV3 Extension + Bridge SDK against live loopback Daemon", () => {
     expect(harness.reloadedTabIds).not.toContain(docsTab.id);
     expect(harness.reloadedTabIds).not.toContain(unrelatedTab.id);
 
-    // 3. Daemon emits clone.progress -> forwarded to ghTab script via bridge.onEvent
+    // 3. Daemon emits clone.progress -> forwarded ONLY to ghTab (declares repos.clone), NOT docsTab (only apps.list)
+    const docsBridge = createBridge({
+      scriptId: "docs-helper",
+      transport: harness.createUserScriptTransport(docsTab.id, { usePortForEvents: true }),
+      getUrl: () => docsTab.url ?? "",
+    });
+    const docsReceivedProgress: unknown[] = [];
+    const offDocsProgress = docsBridge.onEvent("clone.progress", (ev) => {
+      docsReceivedProgress.push(ev);
+    });
+
     daemon.emitEvent({
       type: "clone.progress",
       cloneId: "clone-1",
@@ -321,7 +354,10 @@ describe("MV3 Extension + Bridge SDK against live loopback Daemon", () => {
       stage: "cloning",
       percent: 42,
     });
+    expect(docsReceivedProgress).toEqual([]);
+    expect(harness.tabMessages.filter((m) => m.tabId === docsTab.id)).toEqual([]);
     offProgress();
+    offDocsProgress();
   });
 
   it("drives popup controller state and per-script toggle kill switches, and recovers across MV3 worker restart via alarms/startup", async () => {
@@ -525,5 +561,232 @@ describe("MV3 Extension + Bridge SDK against live loopback Daemon", () => {
     await waitFor(() => harness.reloadedTabIds.includes(repoTab.id));
     expect(harness.reloadedTabIds).toEqual([repoTab.id]);
     expect(harness.reloadedTabIds).not.toContain(excludedTab.id);
+  });
+
+  it("returns null for non-loopback pair links, auto-pairs on loopback /pair navigation, and clears connected state on clean SSE EOF", async () => {
+    // 1. parsePairLink returns null (never throws) for non-loopback URLs
+    expect(parsePairLink("https://evil.example.com/pair?token=secret")).toBeNull();
+    expect(parsePairLink("http://localhost:47821/pair?token=secret")).toBeNull();
+    expect(
+      parsePairLink("websmith://pair?token=secret&daemonUrl=https://evil.example.com"),
+    ).toBeNull();
+
+    const { daemon, pairingToken } = await setupLiveDaemonFixture();
+    const harness = createWebExtHarness();
+    const controller = createBackgroundController({
+      api: harness.api,
+      sseReconnectBaseDelayMs: 5000,
+    });
+    activeControllers.push(controller);
+    await controller.start();
+
+    const popup = createPopupController(harness.api);
+
+    // 2. Navigating a tab to http://127.0.0.1:<port>/pair?token=... auto-pairs and syncs scripts
+    const tab = harness.openTab("about:blank", { active: true });
+    harness.navigateTab(tab.id, `${daemon.url}/pair?token=${encodeURIComponent(pairingToken)}`);
+
+    await waitFor(() => controller.getConnectionState().connected);
+    const connectedState = await popup.loadState();
+    expect(connectedState.paired).toBe(true);
+    expect(connectedState.connected).toBe(true);
+    expect([...harness.registeredScripts.keys()].sort()).toEqual([
+      "docs-helper",
+      "github-launcher",
+    ]);
+
+    // 3. Stopping the Daemon cleanly (clean SSE EOF) flips popup connected state to false
+    await daemon.stop();
+    await waitFor(() => !controller.getConnectionState().connected);
+    const disconnectedState = await popup.loadState();
+    expect(disconnectedState.paired).toBe(true);
+    expect(disconnectedState.connected).toBe(false);
+  });
+
+  it("handles optional userScripts permission cleanly (Firefox flow) without crashing sync until granted", async () => {
+    const { daemon, pairingToken } = await setupLiveDaemonFixture();
+    const harness = createWebExtHarness({ userScriptsPermissionGranted: false });
+    const controller = createBackgroundController({ api: harness.api });
+    activeControllers.push(controller);
+    await controller.start();
+
+    const popup = createPopupController(harness.api);
+
+    // Pairing succeeds against Daemon without crashing when userScripts permission is not yet granted
+    const pairRes = await popup.pair(daemon.url, pairingToken);
+    expect(pairRes.ok).toBe(true);
+    expect(pairRes.state.paired).toBe(true);
+    expect(pairRes.state.userScriptsPermissionGranted).toBe(false);
+    expect(pairRes.state.lastError).toMatch(/User Scripts/i);
+    expect(harness.registeredScripts.size).toBe(0);
+
+    // Requesting optional userScripts permission grants it and immediately syncs/registers scripts
+    const grantRes = await popup.requestUserScriptsPermission();
+    expect(grantRes.ok).toBe(true);
+    expect(grantRes.state.userScriptsPermissionGranted).toBe(true);
+    expect(grantRes.state.lastError).toBeNull();
+    expect(harness.permissionRequests).toEqual([{ permissions: ["userScripts"] }]);
+    expect([...harness.registeredScripts.keys()].sort()).toEqual([
+      "docs-helper",
+      "github-launcher",
+    ]);
+  });
+
+  it("preserves native this-binding and omits undefined filter arguments in createBrowserWebExtApi()", async () => {
+    const g = globalThis as unknown as { browser?: unknown; chrome?: unknown };
+    const prevBrowser = g.browser;
+    const prevChrome = g.chrome;
+
+    const getScriptsArgLengths: number[] = [];
+    const unregisterArgLengths: number[] = [];
+    const storageGetArgLengths: number[] = [];
+    const called: string[] = [];
+
+    const noopEvent = { addListener() {}, removeListener() {} };
+
+    const mockUserScripts = {
+      async configureWorld(this: unknown) {
+        if (this !== mockUserScripts) throw new TypeError("Illegal invocation: configureWorld");
+        called.push("configureWorld");
+      },
+      async getScripts(this: unknown, ...args: unknown[]) {
+        if (this !== mockUserScripts) throw new TypeError("Illegal invocation: getScripts");
+        getScriptsArgLengths.push(args.length);
+        called.push("getScripts");
+        return [];
+      },
+      async register(this: unknown) {
+        if (this !== mockUserScripts) throw new TypeError("Illegal invocation: register");
+        called.push("register");
+      },
+      async update(this: unknown) {
+        if (this !== mockUserScripts) throw new TypeError("Illegal invocation: update");
+        called.push("update");
+      },
+      async unregister(this: unknown, ...args: unknown[]) {
+        if (this !== mockUserScripts) throw new TypeError("Illegal invocation: unregister");
+        unregisterArgLengths.push(args.length);
+        called.push("unregister");
+      },
+    };
+
+    const mockPermissions = {
+      async contains(this: unknown) {
+        if (this !== mockPermissions) throw new TypeError("Illegal invocation: contains");
+        called.push("permissions.contains");
+        return true;
+      },
+      async request(this: unknown) {
+        if (this !== mockPermissions) throw new TypeError("Illegal invocation: request");
+        called.push("permissions.request");
+        return true;
+      },
+    };
+
+    const mockRuntime = {
+      onStartup: noopEvent,
+      onInstalled: noopEvent,
+      onMessage: noopEvent,
+      async sendMessage(this: unknown) {
+        if (this !== mockRuntime) throw new TypeError("Illegal invocation: runtime.sendMessage");
+        called.push("runtime.sendMessage");
+        return { ok: true };
+      },
+    };
+
+    const mockLocalStorage = {
+      async get(this: unknown, ...args: unknown[]) {
+        if (this !== mockLocalStorage) throw new TypeError("Illegal invocation: storage.local.get");
+        storageGetArgLengths.push(args.length);
+        called.push("storage.local.get");
+        return {};
+      },
+      async set(this: unknown) {
+        if (this !== mockLocalStorage) throw new TypeError("Illegal invocation: storage.local.set");
+        called.push("storage.local.set");
+      },
+      async remove(this: unknown) {
+        if (this !== mockLocalStorage)
+          throw new TypeError("Illegal invocation: storage.local.remove");
+        called.push("storage.local.remove");
+      },
+    };
+
+    const mockTabs = {
+      async query(this: unknown) {
+        if (this !== mockTabs) throw new TypeError("Illegal invocation: tabs.query");
+        called.push("tabs.query");
+        return [];
+      },
+      async reload(this: unknown) {
+        if (this !== mockTabs) throw new TypeError("Illegal invocation: tabs.reload");
+        called.push("tabs.reload");
+      },
+      async sendMessage(this: unknown) {
+        if (this !== mockTabs) throw new TypeError("Illegal invocation: tabs.sendMessage");
+        called.push("tabs.sendMessage");
+        return undefined;
+      },
+      onUpdated: noopEvent,
+    };
+
+    const mockAlarms = {
+      async create(this: unknown) {
+        if (this !== mockAlarms) throw new TypeError("Illegal invocation: alarms.create");
+        called.push("alarms.create");
+      },
+      async clear(this: unknown) {
+        if (this !== mockAlarms) throw new TypeError("Illegal invocation: alarms.clear");
+        called.push("alarms.clear");
+        return true;
+      },
+      onAlarm: noopEvent,
+    };
+
+    try {
+      g.browser = {
+        userScripts: mockUserScripts,
+        permissions: mockPermissions,
+        runtime: mockRuntime,
+        storage: { local: mockLocalStorage },
+        tabs: mockTabs,
+        alarms: mockAlarms,
+      };
+      g.chrome = undefined;
+
+      const api = createBrowserWebExtApi();
+      await api.userScripts.configureWorld?.({ messaging: true });
+      await api.userScripts.getScripts();
+      await api.userScripts.getScripts({ ids: ["a"] });
+      await api.userScripts.register([]);
+      await api.userScripts.update?.([]);
+      await api.userScripts.unregister();
+      await api.userScripts.unregister({ ids: ["a"] });
+      await api.permissions?.contains({ permissions: ["userScripts"] });
+      await api.permissions?.request({ permissions: ["userScripts"] });
+      await api.runtime.sendMessage({ ping: true });
+      await api.storage.local.get();
+      await api.storage.local.get("k");
+      await api.storage.local.set({ k: 1 });
+      await api.storage.local.remove("k");
+      await api.tabs.query({});
+      await api.tabs.reload(1);
+      await api.tabs.sendMessage?.(1, { hi: true });
+      await api.alarms.create("a", { periodInMinutes: 1 });
+      await api.alarms.clear?.("a");
+
+      expect(getScriptsArgLengths).toEqual([0, 1]);
+      expect(unregisterArgLengths).toEqual([0, 1]);
+      expect(storageGetArgLengths).toEqual([0, 1]);
+      expect(called).toContain("configureWorld");
+      expect(called).toContain("update");
+      expect(called).toContain("tabs.sendMessage");
+      expect(called).toContain("alarms.clear");
+      expect(called).toContain("permissions.contains");
+      expect(called).toContain("permissions.request");
+    } finally {
+      g.browser = prevBrowser;
+      g.chrome = prevChrome;
+    }
   });
 });

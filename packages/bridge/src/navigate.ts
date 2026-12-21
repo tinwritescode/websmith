@@ -1,14 +1,30 @@
+export interface NavigationApiLike {
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+export interface NavigationMutationObserverLike {
+  observe(target: unknown, options?: { childList?: boolean; subtree?: boolean }): void;
+  disconnect(): void;
+}
+
+export type NavigationMutationObserverConstructor = new (
+  callback: () => void,
+) => NavigationMutationObserverLike;
+
 export interface NavigationWindowLike {
   readonly location: { readonly href: string };
   readonly history?: {
     pushState(data: unknown, unused: string, url?: string | URL | null): void;
     replaceState(data: unknown, unused: string, url?: string | URL | null): void;
   };
+  readonly navigation?: NavigationApiLike;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
 }
 
 export interface NavigationDocumentLike {
+  readonly documentElement?: unknown;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
 }
@@ -16,6 +32,7 @@ export interface NavigationDocumentLike {
 export interface OnNavigateOptions {
   readonly window?: NavigationWindowLike;
   readonly document?: NavigationDocumentLike;
+  readonly MutationObserver?: NavigationMutationObserverConstructor;
   readonly emitInitial?: boolean;
 }
 
@@ -45,6 +62,7 @@ function safeParseUrl(href: string): URL | null {
 function getOrCreateHub(
   win: NavigationWindowLike,
   doc: NavigationDocumentLike | undefined,
+  MutationObserverCtor: NavigationMutationObserverConstructor | undefined,
 ): NavigationHub {
   const existing = hubsByWindow.get(win);
   if (existing) {
@@ -107,6 +125,23 @@ function getOrCreateHub(
     }
   }
 
+  const navigationApi = win.navigation;
+  if (navigationApi && typeof navigationApi.addEventListener === "function") {
+    navigationApi.addEventListener("navigatesuccess", notifyAll);
+  }
+
+  let observer: NavigationMutationObserverLike | null = null;
+  if (MutationObserverCtor && doc?.documentElement) {
+    try {
+      observer = new MutationObserverCtor(() => {
+        notifyAll();
+      });
+      observer.observe(doc.documentElement, { childList: true, subtree: true });
+    } catch {
+      observer = null;
+    }
+  }
+
   const hub: NavigationHub = {
     subscribers,
     teardown() {
@@ -117,6 +152,13 @@ function getOrCreateHub(
         for (const eventName of DOCUMENT_EVENTS) {
           doc.removeEventListener(eventName, notifyAll);
         }
+      }
+      if (navigationApi && typeof navigationApi.removeEventListener === "function") {
+        navigationApi.removeEventListener("navigatesuccess", notifyAll);
+      }
+      if (observer) {
+        observer.disconnect();
+        observer = null;
       }
       if (history && origPushState) {
         history.pushState = origPushState;
@@ -141,12 +183,16 @@ export function onNavigate(
     options.document ??
     (globalThis as unknown as { document?: NavigationDocumentLike }).document ??
     undefined;
+  const MutationObserverCtor =
+    options.MutationObserver ??
+    (globalThis as unknown as { MutationObserver?: NavigationMutationObserverConstructor })
+      .MutationObserver;
 
   if (!win || typeof win.addEventListener !== "function") {
     return () => {};
   }
 
-  const hub = getOrCreateHub(win, doc);
+  const hub = getOrCreateHub(win, doc, MutationObserverCtor);
   const initialHref = win.location?.href ?? "";
   const subscriber: NavigateSubscriber = {
     lastHref: initialHref,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const REPO_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const GITHUB_HOST = "github.com";
 const SCP_GITHUB_PATTERN = /^(?:[^@\s/]+@)?github\.com:([^\s]+)$/i;
@@ -13,7 +13,7 @@ export function isValidRepoSlug(value: string): boolean {
   if (!owner || !repo) {
     return false;
   }
-  if (owner === "." || owner === ".." || repo === "." || repo === "..") {
+  if (owner.includes("..") || repo.includes("..")) {
     return false;
   }
   return true;

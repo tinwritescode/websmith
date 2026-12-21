@@ -198,22 +198,6 @@ export async function executeAppOpen(
     branch: undefined,
   };
 
-  if (input.target.kind === "repo") {
-    placeholders.path = await validateExistingDirectoryPath(input.target.path, "target.path");
-    if (input.target.repo) {
-      placeholders.repo = input.target.repo;
-    }
-  } else {
-    placeholders.repo = input.target.repo;
-    placeholders.pr = String(input.target.pr);
-    if (input.target.path) {
-      placeholders.path = await validateExistingDirectoryPath(input.target.path, "target.path");
-    }
-    if (input.target.branch) {
-      placeholders.branch = input.target.branch;
-    }
-  }
-
   let command: string;
   let args: string[];
   let resolvedUrl: string | undefined;
@@ -225,6 +209,10 @@ export async function executeAppOpen(
         "UNSUPPORTED_TARGET",
         `App "${app.id}" does not support "repo" targets`,
       );
+    }
+    placeholders.path = await validateExistingDirectoryPath(input.target.path, "target.path");
+    if (input.target.repo) {
+      placeholders.repo = input.target.repo;
     }
     if (CONTROL_CHAR_PATTERN.test(app.repoTarget.command)) {
       throw new DaemonError(400, "UNSAFE_COMMAND", "App command contains control characters");
@@ -240,6 +228,18 @@ export async function executeAppOpen(
         "UNSUPPORTED_TARGET",
         `App "${app.id}" does not support "pr" targets`,
       );
+    }
+    placeholders.repo = input.target.repo;
+    placeholders.pr = String(input.target.pr);
+    if (input.target.branch) {
+      placeholders.branch = input.target.branch;
+    }
+    const prTemplateUsesPath =
+      "urlTemplate" in app.prTarget
+        ? app.prTarget.urlTemplate.includes("{path}")
+        : app.prTarget.args.some((arg) => arg.includes("{path}"));
+    if (prTemplateUsesPath && input.target.path) {
+      placeholders.path = await validateExistingDirectoryPath(input.target.path, "target.path");
     }
     if ("urlTemplate" in app.prTarget) {
       resolvedUrl = validateLaunchUrl(

@@ -9,7 +9,6 @@ Re-validate, re-bundle, and push live Script updates through the Daemon.
 
 Options:
   --reload                Ask the Extension to reload matching open tabs
-  --workspace <path>      Override Workspace path
   --local-config <path>   Override Local Config path
   --json                  Output machine-readable JSON
   -h, --help              Show this help message

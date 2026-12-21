@@ -10,7 +10,6 @@ Enable, disable, or flip a Script's enabled state through the Daemon.
 Options:
   --on                    Explicitly enable the Script
   --off                   Explicitly disable the Script
-  --workspace <path>      Override Workspace path
   --local-config <path>   Override Local Config path
   --json                  Output machine-readable JSON
   -h, --help              Show this help message

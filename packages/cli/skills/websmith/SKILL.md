@@ -1,11 +1,10 @@
 ---
-
 name: websmith
 description: >
-Author, validate, build, deploy, toggle, and debug browser Scripts and
-Workspace Custom Actions with the websmith CLI. Use when the user asks to
-customize a web page, scaffold or edit a websmith Script, add a Workspace
-Custom Action, configure Workspace apps, or inspect Script runtime logs.
+  Author, validate, build, deploy, toggle, and debug browser Scripts and
+  Workspace Custom Actions with the websmith CLI. Use when the user asks to
+  customize a web page, scaffold or edit a websmith Script, add a Workspace
+  Custom Action, configure Workspace apps, or inspect Script runtime logs.
 ---
 
 # websmith
@@ -46,7 +45,7 @@ Follow these steps in order whenever the user asks to create, update, or debug a
 
 Global options accepted by commands:
 
-- `--workspace <path>` — Override Workspace path
+- `--workspace <path>` — Override Workspace path (Workspace commands: `init`, `new`, `validate`, `build`, `list`, `status`, `daemon`; Daemon-routed `deploy`, `toggle`, and `logs` use Local Config)
 - `--local-config <path>` — Override Local Config path (also `WEBSMITH_LOCAL_CONFIG`)
 - `--json` — Machine-readable JSON output
 - `-h, --help` / `-v, --version`
@@ -138,7 +137,10 @@ function render(url: URL): void {
     position: "append",
     styles: `.badge { font: 12px/1.4 system-ui; }`,
   });
-  root.innerHTML = `<div class="badge">Active on ${url.pathname}</div>`;
+  const badge = document.createElement("div");
+  badge.className = "badge";
+  badge.textContent = `Active on ${url.pathname}`;
+  root.replaceChildren(badge);
 }
 
 onNavigate(render, { emitInitial: true });
@@ -148,9 +150,9 @@ Exports:
 
 - `bridge.call<T>(capability, payload?)` — Invokes a declared Daemon Capability; throws `BridgeError` (`code`, `message`, `details`) on denial or error.
 - `bridge.log(level, message, meta?)` — Forwards structured logs (`"debug" | "info" | "warn" | "error"`) to the Daemon buffer (`websmith logs`).
-- `bridge.onEvent(type, handler)` — Subscribes to Daemon SSE events forwarded by the Extension (e.g. `"clone.progress"`, `"scripts.updated"`, or `"*"`); returns `() => void` unsubscribe.
+- `bridge.onEvent(type, handler)` — Subscribes to Daemon SSE events forwarded by the Extension to authorized Scripts (`"clone.progress"` for Scripts declaring `"repos.clone"`, or `"*"`); returns `() => void` unsubscribe.
 - `mountShadow({ id, target?, position?, styles?, mode? })` — Idempotently mounts or reuses a Shadow DOM host (`position`: `"append" | "prepend" | "before" | "after"`); returns `{ host, shadow, root, unmount() }`.
-- `onNavigate(callback, { emitInitial? })` — Hooks `pushState`, `replaceState`, `popstate`, `hashchange`, `turbo:load`, `turbo:render`, and `pjax:end`; returns teardown `() => void`.
+- `onNavigate(callback, { emitInitial? })` — Hooks `pushState`, `replaceState`, `popstate`, `hashchange`, `navigation` (`navigatesuccess`), `turbo:load`, `turbo:render`, `pjax:end`, and a `MutationObserver` URL check fallback; returns teardown `() => void`.
 - `installGlobalErrorHandlers(bridge)` — Captures deduplicated `error` and `unhandledrejection` events and sends them via `bridge.log("error", ...)`; returns teardown `() => void`.
 
 ## Workspace Custom Actions (`actions/<name>.ts`)

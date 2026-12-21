@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   AppIdSchema,
@@ -24,7 +24,7 @@ import {
   executeAppOpen,
   validateExistingDirectoryPath,
 } from "./apps.js";
-import type { CapabilityRegistry } from "./registry.js";
+import type { CapabilityContext, CapabilityRegistry } from "./registry.js";
 
 const CONTROL_CHAR_PATTERN = /[\0\r\n]/;
 const TRAVERSAL_SEGMENT_PATTERN = /(^|[\\/])\.\.([\\/]|$)/;
@@ -271,7 +271,42 @@ function isInsideAnyRoot(candidatePath: string, canonicalRoots: readonly string[
   return false;
 }
 
-async function resolveCloneParentDir(rawParentDir: string): Promise<string> {
+async function canonicalizePathOrNearestAncestor(targetPath: string): Promise<string> {
+  const resolved = path.resolve(expandHome(targetPath));
+  const trailingSegments: string[] = [];
+  let cursor = resolved;
+
+  while (true) {
+    try {
+      const canonicalBase = await realpath(cursor);
+      return trailingSegments.length === 0
+        ? canonicalBase
+        : path.join(canonicalBase, ...trailingSegments.reverse());
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        return resolved;
+      }
+      trailingSegments.push(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
+async function getProtectedCloneRoots(
+  ctx: Pick<CapabilityContext, "workspacePath" | "localConfigPath">,
+): Promise<string[]> {
+  const localConfigDir = path.dirname(ctx.localConfigPath);
+  return Promise.all([
+    canonicalizePathOrNearestAncestor(ctx.workspacePath),
+    canonicalizePathOrNearestAncestor(localConfigDir),
+  ]);
+}
+
+async function resolveCloneParentDir(
+  rawParentDir: string,
+  protectedRoots: readonly string[],
+): Promise<string> {
   if (CONTROL_CHAR_PATTERN.test(rawParentDir)) {
     throw new DaemonError(400, "INVALID_PATH", "parentDir contains disallowed control characters");
   }
@@ -280,6 +315,15 @@ async function resolveCloneParentDir(rawParentDir: string): Promise<string> {
   }
 
   const resolved = path.resolve(expandHome(rawParentDir));
+  const preCanonical = await canonicalizePathOrNearestAncestor(resolved);
+  if (isInsideAnyRoot(preCanonical, protectedRoots)) {
+    throw new DaemonError(
+      400,
+      "INVALID_PATH",
+      "parentDir must not be inside the websmith Workspace or Local Config directory",
+    );
+  }
+
   try {
     const info = await stat(resolved);
     if (!info.isDirectory()) {
@@ -297,7 +341,15 @@ async function resolveCloneParentDir(rawParentDir: string): Promise<string> {
     }
   }
 
-  return canonicalizeExistingPath(resolved);
+  const canonicalParent = await canonicalizeExistingPath(resolved);
+  if (isInsideAnyRoot(canonicalParent, protectedRoots)) {
+    throw new DaemonError(
+      400,
+      "INVALID_PATH",
+      "parentDir must not be inside the websmith Workspace or Local Config directory",
+    );
+  }
+  return canonicalParent;
 }
 
 async function assertCloneTargetAvailable(targetPath: string): Promise<void> {
@@ -478,11 +530,19 @@ export function registerRepoCapabilities(
       const repo = normalizeRepoSlug(input.repo);
       const targetCanonical = input.path ? await canonicalizeExistingPath(input.path) : null;
       const targetResolved = input.path ? path.resolve(expandHome(input.path)) : null;
-      const removedPaths: string[] = [];
 
-      const updatedConfig = await ctx.updateLocalConfig((current) => {
+      const currentConfig = await ctx.getLocalConfig();
+      const discoveredBefore = await repoIndex.find(repo, currentConfig);
+      const discoveredPaths = new Set(
+        discoveredBefore.matches.filter((m) => m.source === "discovered").map((m) => m.path),
+      );
+
+      let removedPaths: string[] = [];
+
+      const updatedConfig = await ctx.updateLocalConfig(async (current) => {
         const nextManualLinks: Record<string, string[]> = {};
         const existingForRepo: string[] = [];
+        const removedThisRun: string[] = [];
 
         for (const [key, paths] of Object.entries(current.manualLinks)) {
           if (key.toLowerCase() === repo) {
@@ -493,17 +553,19 @@ export function registerRepoCapabilities(
         }
 
         if (!targetCanonical) {
-          removedPaths.push(...existingForRepo);
+          removedThisRun.push(...existingForRepo);
         } else {
           const kept: string[] = [];
           for (const linkedPath of existingForRepo) {
             const resolvedLinked = path.resolve(expandHome(linkedPath));
+            const canonicalLinked = await canonicalizeExistingPath(linkedPath);
             if (
               linkedPath === targetCanonical ||
               resolvedLinked === targetCanonical ||
-              resolvedLinked === targetResolved
+              resolvedLinked === targetResolved ||
+              canonicalLinked === targetCanonical
             ) {
-              removedPaths.push(linkedPath);
+              removedThisRun.push(linkedPath);
             } else {
               kept.push(linkedPath);
             }
@@ -513,9 +575,35 @@ export function registerRepoCapabilities(
           }
         }
 
+        const removedPathSet = new Set<string>();
+        for (const removed of removedThisRun) {
+          removedPathSet.add(removed);
+          removedPathSet.add(path.resolve(expandHome(removed)));
+          removedPathSet.add(await canonicalizeExistingPath(removed));
+        }
+
+        const nextPinnedDefaults = { ...current.pinnedDefaults };
+        for (const [key, pinnedPath] of Object.entries(nextPinnedDefaults)) {
+          if (key.toLowerCase() !== repo) {
+            continue;
+          }
+          const resolvedPinned = path.resolve(expandHome(pinnedPath));
+          const canonicalPinned = await canonicalizeExistingPath(pinnedPath);
+          const wasRemoved =
+            removedPathSet.has(pinnedPath) ||
+            removedPathSet.has(resolvedPinned) ||
+            removedPathSet.has(canonicalPinned);
+          if (wasRemoved && !discoveredPaths.has(canonicalPinned)) {
+            delete nextPinnedDefaults[key];
+          }
+        }
+
+        removedPaths = removedThisRun;
+
         return {
           ...current,
           manualLinks: nextManualLinks,
+          pinnedDefaults: nextPinnedDefaults,
         };
       });
 
@@ -617,21 +705,44 @@ export function registerRepoCapabilities(
     id: "repos.clone",
     inputSchema: ReposCloneInputSchema,
     async handle(input, ctx): Promise<ReposCloneResult> {
+      if (input.openAppId && !ctx.hasCapability("apps.open")) {
+        throw new DaemonError(
+          403,
+          "CAPABILITY_NOT_ALLOWED",
+          `Opening an app after clone requires the "apps.open" capability in Manifest for Script "${ctx.scriptId}"`,
+        );
+      }
+
       const repo = normalizeRepoSlug(input.repo);
       const [, defaultDirName] = repo.split("/");
-      const directoryName = input.directoryName ?? defaultDirName;
-      if (!directoryName) {
-        throw new DaemonError(400, "INVALID_PAYLOAD", "Unable to derive target directory name");
+      const parsedDirName = DirectoryNameSchema.safeParse(input.directoryName ?? defaultDirName);
+      if (!parsedDirName.success) {
+        throw new DaemonError(
+          400,
+          "INVALID_PAYLOAD",
+          "Unable to derive a safe target directory name",
+        );
       }
+      const directoryName = parsedDirName.data;
 
       const localConfig = await ctx.getLocalConfig();
       const protocol: CloneProtocol = input.protocol ?? localConfig.cloneDefaults.protocol;
+      const protectedRoots = await getProtectedCloneRoots(ctx);
       const parentDir = await resolveCloneParentDir(
         input.parentDir ?? localConfig.cloneDefaults.baseDir,
+        protectedRoots,
       );
       const targetPath = path.resolve(parentDir, directoryName);
       if (path.dirname(targetPath) !== parentDir) {
         throw new DaemonError(400, "INVALID_PATH", "Target path escapes destination parentDir");
+      }
+      const canonicalTargetCandidate = await canonicalizePathOrNearestAncestor(targetPath);
+      if (isInsideAnyRoot(canonicalTargetCandidate, protectedRoots)) {
+        throw new DaemonError(
+          400,
+          "INVALID_PATH",
+          "Target clone path must not be inside the websmith Workspace or Local Config directory",
+        );
       }
 
       await assertCloneTargetAvailable(targetPath);
@@ -734,6 +845,13 @@ export function registerRepoCapabilities(
 
         let openedApp: AppsOpenResult | undefined;
         if (input.openAppId) {
+          if (!ctx.hasCapability("apps.open")) {
+            throw new DaemonError(
+              403,
+              "CAPABILITY_NOT_ALLOWED",
+              `Opening an app after clone requires the "apps.open" capability in Manifest for Script "${ctx.scriptId}"`,
+            );
+          }
           emitProgress({
             stage: "opening",
             percent: 95,

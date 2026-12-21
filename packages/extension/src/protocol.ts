@@ -16,6 +16,7 @@ export interface PopupScriptSummary {
 export interface PopupState {
   readonly paired: boolean;
   readonly connected: boolean;
+  readonly userScriptsPermissionGranted: boolean;
   readonly daemonUrl: string;
   readonly revision: number;
   readonly activeTabUrl: string | null;

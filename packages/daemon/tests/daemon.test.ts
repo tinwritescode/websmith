@@ -58,7 +58,20 @@ describe("Daemon loopback binding, authentication, and bundle serving", () => {
     }
   });
 
-  it("serves public /health without leaking Pairing Token and enforces auth on /api/* routes", async () => {
+  it("rejects empty workspacePath instead of resolving to process.cwd()", async () => {
+    const env = await makeTempEnv();
+
+    await expect(
+      createDaemon({
+        port: 0,
+        workspacePath: "   ",
+        pairingToken: env.pairingToken,
+        localConfigPath: path.join(env.root, "non-existent", "local.json"),
+      }),
+    ).rejects.toThrow(/Workspace path is required/);
+  });
+
+  it("serves public /health and /pair without leaking Pairing Token and enforces auth on /api/* routes", async () => {
     const env = await makeTempEnv();
     const daemon = await createDaemon({
       port: 0,
@@ -82,6 +95,14 @@ describe("Daemon loopback binding, authentication, and bundle serving", () => {
       port: addr.port,
       revision: 1,
     });
+
+    // Public /pair landing page returns 200 text/html without leaking any token
+    const pairRes = await fetch(`${addr.url}/pair?token=${encodeURIComponent(env.pairingToken)}`);
+    expect(pairRes.status).toBe(200);
+    expect(pairRes.headers.get("content-type")).toContain("text/html");
+    const pairHtml = await pairRes.text();
+    expect(pairHtml).toContain("websmith");
+    expect(pairHtml).not.toContain(env.pairingToken);
 
     // Protected routes reject missing or wrong token
     const noAuth = await fetch(`${addr.url}/api/status`);

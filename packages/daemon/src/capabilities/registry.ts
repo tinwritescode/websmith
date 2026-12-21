@@ -11,6 +11,8 @@ import { DaemonError, type OsRunner } from "../types.js";
 export interface CapabilityContext {
   readonly scriptId: string;
   readonly url: string;
+  readonly allowedCapabilities: ReadonlySet<string>;
+  readonly hasCapability: (capability: string) => boolean;
   readonly workspacePath: string;
   readonly localConfigPath: string;
   readonly localStateDir: string;

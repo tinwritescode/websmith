@@ -180,15 +180,23 @@ export function parsePairLink(rawInput: string): ParsedPairLink | null {
 
   if (parsed.protocol === "websmith:") {
     const targetUrl = explicitUrl || DEFAULT_DAEMON_URL;
-    return {
-      daemonUrl: normalizeLoopbackDaemonUrl(targetUrl),
-      pairingToken: token,
-    };
+    try {
+      return {
+        daemonUrl: normalizeLoopbackDaemonUrl(targetUrl),
+        pairingToken: token,
+      };
+    } catch {
+      return null;
+    }
   }
 
   const baseUrl = explicitUrl || `${parsed.protocol}//${parsed.host}`;
-  return {
-    daemonUrl: normalizeLoopbackDaemonUrl(baseUrl),
-    pairingToken: token,
-  };
+  try {
+    return {
+      daemonUrl: normalizeLoopbackDaemonUrl(baseUrl),
+      pairingToken: token,
+    };
+  } catch {
+    return null;
+  }
 }

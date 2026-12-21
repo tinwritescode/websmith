@@ -13,6 +13,7 @@ export interface PopupController {
   unpair(): Promise<PopupActionResult>;
   toggleScript(scriptId: string, enabled?: boolean): Promise<PopupActionResult>;
   syncNow(): Promise<PopupActionResult>;
+  requestUserScriptsPermission(): Promise<PopupActionResult>;
 }
 
 export function createPopupController(api: WebExtApi): PopupController {
@@ -48,6 +49,20 @@ export function createPopupController(api: WebExtApi): PopupController {
       });
     },
     syncNow() {
+      return send<PopupActionResult>({ type: "websmith:popup.syncNow" });
+    },
+    async requestUserScriptsPermission(): Promise<PopupActionResult> {
+      if (api.permissions?.request) {
+        const granted = await api.permissions.request({ permissions: ["userScripts"] });
+        if (!granted) {
+          return {
+            ok: false,
+            code: "PERMISSION_DENIED",
+            error: 'Browser denied the optional "User Scripts" permission.',
+            state: await send<PopupState>({ type: "websmith:popup.getState" }),
+          };
+        }
+      }
       return send<PopupActionResult>({ type: "websmith:popup.syncNow" });
     },
   };
@@ -97,6 +112,10 @@ function renderScriptRow(
 export async function mountPopupUi(doc: Document, controller: PopupController): Promise<void> {
   const statusBadge = doc.getElementById("ws-status-badge");
   const errorBox = doc.getElementById("ws-error");
+  const permissionSection = doc.getElementById("ws-permission-section");
+  const grantPermissionBtn = doc.getElementById(
+    "ws-grant-permission-btn",
+  ) as HTMLButtonElement | null;
   const activeUrlEl = doc.getElementById("ws-active-url");
   const pairSection = doc.getElementById("ws-pair-section");
   const pairedBar = doc.getElementById("ws-paired-bar");
@@ -145,6 +164,9 @@ export async function mountPopupUi(doc: Document, controller: PopupController): 
     }
     if (pairedBar) {
       pairedBar.hidden = !state.paired;
+    }
+    if (permissionSection) {
+      permissionSection.hidden = state.userScriptsPermissionGranted;
     }
 
     if (activeUrlEl) {
@@ -204,6 +226,12 @@ export async function mountPopupUi(doc: Document, controller: PopupController): 
   unpairBtn?.addEventListener("click", () => {
     void controller.unpair().then((res) => {
       render(res.state, null);
+    });
+  });
+
+  grantPermissionBtn?.addEventListener("click", () => {
+    void controller.requestUserScriptsPermission().then((res) => {
+      render(res.state, res.ok ? null : (res.error ?? "Permission request failed"));
     });
   });
 

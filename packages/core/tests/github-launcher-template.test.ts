@@ -52,6 +52,16 @@ interface PageHelpersModule {
     pinnedPath: string | null,
     headBranch?: string | null,
   ): { path: string } | null;
+  resolveActiveMatch(
+    matches: ReadonlyArray<{
+      path: string;
+      branch: string | null;
+      isPinned: boolean;
+      exists: boolean;
+    }>,
+    pinnedPath: string | null,
+    headBranch?: string | null,
+  ): { path: string; exists: boolean } | null;
 }
 
 async function loadScaffoldedPageHelpers(scriptDir: string): Promise<PageHelpersModule> {
@@ -97,8 +107,6 @@ describe("Flagship github-launcher starter Script", () => {
     expect(manifest.matches).toEqual(["https://github.com/*"]);
     expect(manifest.capabilities).toEqual([
       "repos.find",
-      "repos.link",
-      "repos.unlink",
       "repos.pin",
       "repos.pickFolder",
       "repos.clone",
@@ -216,6 +224,18 @@ describe("Flagship github-launcher starter Script", () => {
         mainWt.path,
         "feat/other-branch",
       )?.path,
+    ).toBe("/Coding/c3-nest");
+
+    // resolveActiveMatch ignores stale non-existent matches and prefers existing ones
+    const staleManual = {
+      path: "/Coding/deleted-manual",
+      branch: null,
+      isPinned: true,
+      exists: false,
+    };
+    expect(helpers.resolveActiveMatch([staleManual], staleManual.path)).toBeNull();
+    expect(
+      helpers.resolveActiveMatch([staleManual, mainWt, featureWt], staleManual.path)?.path,
     ).toBe("/Coding/c3-nest");
   });
 });

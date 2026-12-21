@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { initWorkspace, readLocalConfig, writeLocalConfig } from "@websmith/core";
+import { initWorkspace, readLocalConfig, scaffoldScript, writeLocalConfig } from "@websmith/core";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CloneUrlResolver,
@@ -137,6 +137,28 @@ async function setupEnv(
   await mkdir(scanRoot, { recursive: true });
 
   await initWorkspace({ workspacePath, localConfigPath, scanRoots: [scanRoot] });
+  await scaffoldScript({
+    workspacePath,
+    id: "repo-manager",
+    name: "Repo Manager",
+    matches: ["https://github.com/*"],
+    capabilities: [
+      "repos.find",
+      "repos.link",
+      "repos.unlink",
+      "repos.pin",
+      "repos.pickFolder",
+      "repos.clone",
+      "apps.open",
+    ],
+  });
+  await scaffoldScript({
+    workspacePath,
+    id: "clone-only",
+    name: "Clone Only",
+    matches: ["https://github.com/*"],
+    capabilities: ["repos.clone"],
+  });
   const initialLocal = await readLocalConfig(localConfigPath);
   await writeLocalConfig(
     {
@@ -174,12 +196,12 @@ async function setupEnv(
     "Content-Type": "application/json",
   };
 
-  async function callCapability(capability: string, payload?: unknown) {
+  async function callCapability(capability: string, payload?: unknown, scriptId = "repo-manager") {
     const res = await fetch(`${addr.url}/api/capabilities/call`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
-        scriptId: "github-launcher",
+        scriptId,
         url: "https://github.com/tinwritescode/c3-ts",
         capability,
         payload,
@@ -341,6 +363,55 @@ describe("repos.find, repos.link, repos.unlink, and repos.pin Capabilities", () 
 
     // Workspace config.json was never modified by Local Config mutations
     expect(await readFile(workspaceConfigPath, "utf8")).toBe(originalWorkspaceConfig);
+  });
+
+  it("clears dangling pinnedDefaults when repos.unlink removes a pinned manual folder, while preserving pins for discovered checkouts", async () => {
+    const env = await setupEnv();
+    const discoveredDir = path.join(env.scanRoot, "c3-discovered");
+    await initCommitRepo(discoveredDir, "git@github.com:tinwritescode/c3-ts.git");
+    const canonicalDiscovered = await realpath(discoveredDir);
+
+    const manualDir = path.join(env.root, "manual-pinned-dir");
+    await mkdir(manualDir, { recursive: true });
+    const canonicalManual = await realpath(manualDir);
+
+    // 1. Link & pin a manual-only folder -> unlink must clear pinnedDefaults
+    const linkManual = await env.callCapability("repos.link", {
+      repo: "tinwritescode/c3-ts",
+      path: manualDir,
+      pin: true,
+    });
+    expect(linkManual.status).toBe(200);
+    expect((await readLocalConfig(env.localConfigPath)).pinnedDefaults["tinwritescode/c3-ts"]).toBe(
+      canonicalManual,
+    );
+
+    const unlinkManual = await env.callCapability("repos.unlink", {
+      repo: "tinwritescode/c3-ts",
+      path: manualDir,
+    });
+    expect(unlinkManual.status).toBe(200);
+    const localAfterManualUnlink = await readLocalConfig(env.localConfigPath);
+    expect(localAfterManualUnlink.manualLinks["tinwritescode/c3-ts"]).toBeUndefined();
+    expect(localAfterManualUnlink.pinnedDefaults["tinwritescode/c3-ts"]).toBeUndefined();
+
+    // 2. Link & pin a path that is ALSO a discovered checkout -> unlink removes manualLinks but preserves pin
+    const linkDiscovered = await env.callCapability("repos.link", {
+      repo: "tinwritescode/c3-ts",
+      path: discoveredDir,
+      pin: true,
+    });
+    expect(linkDiscovered.status).toBe(200);
+    const unlinkDiscovered = await env.callCapability("repos.unlink", {
+      repo: "tinwritescode/c3-ts",
+      path: discoveredDir,
+    });
+    expect(unlinkDiscovered.status).toBe(200);
+    const localAfterDiscoveredUnlink = await readLocalConfig(env.localConfigPath);
+    expect(localAfterDiscoveredUnlink.manualLinks["tinwritescode/c3-ts"]).toBeUndefined();
+    expect(localAfterDiscoveredUnlink.pinnedDefaults["tinwritescode/c3-ts"]).toBe(
+      canonicalDiscovered,
+    );
   });
 });
 
@@ -590,6 +661,88 @@ describe("repos.clone Capability and GET /api/clones/:cloneId", () => {
     });
     expect(spoofedUrl.status).toBe(400);
     expect(spoofedUrl.body).toMatchObject({ ok: false, code: "INVALID_PAYLOAD" });
+
+    // 7. Leading-dash repo slugs are rejected before git/gh invocation
+    const dashOwner = await env.callCapability("repos.clone", {
+      repo: "--evil/repo",
+      parentDir: env.scanRoot,
+    });
+    expect(dashOwner.status).toBe(400);
+    expect(dashOwner.body).toMatchObject({ ok: false, code: "INVALID_PAYLOAD" });
+
+    const dashRepo = await env.callCapability("repos.clone", {
+      repo: "owner/-evil",
+      parentDir: env.scanRoot,
+    });
+    expect(dashRepo.status).toBe(400);
+    expect(dashRepo.body).toMatchObject({ ok: false, code: "INVALID_PAYLOAD" });
+
+    // 8. parentDir or target path inside Workspace or Local Config directory is rejected with 400 INVALID_PATH
+    const insideWorkspace = await env.callCapability("repos.clone", {
+      repo: "tinwritescode/websmith",
+      parentDir: path.join(env.workspacePath, "scripts"),
+    });
+    expect(insideWorkspace.status).toBe(400);
+    expect(insideWorkspace.body).toMatchObject({ ok: false, code: "INVALID_PATH" });
+
+    const insideLocalConfig = await env.callCapability("repos.clone", {
+      repo: "tinwritescode/websmith",
+      parentDir: path.dirname(env.localConfigPath),
+    });
+    expect(insideLocalConfig.status).toBe(400);
+    expect(insideLocalConfig.body).toMatchObject({ ok: false, code: "INVALID_PATH" });
+
+    const targetIsWorkspace = await env.callCapability("repos.clone", {
+      repo: "tinwritescode/websmith",
+      parentDir: env.root,
+      directoryName: "workspace",
+    });
+    expect(targetIsWorkspace.status).toBe(400);
+    expect(targetIsWorkspace.body).toMatchObject({ ok: false, code: "INVALID_PATH" });
+  });
+
+  it("enforces apps.open allowlist when repos.clone requests openAppId (fails fast before cloning)", async () => {
+    const bareRoot = await mkdtemp(path.join(os.tmpdir(), "websmith-bare-open-cap-"));
+    tempDirs.push(bareRoot);
+    const bareRepoPath = await createTempBareRepo(bareRoot, "guarded-repo");
+
+    let cloneInvoked = false;
+    const env = await setupEnv({
+      resolveCloneUrl: () => {
+        cloneInvoked = true;
+        return bareRepoPath;
+      },
+    });
+
+    // Script declaring only ["repos.clone"] (NOT "apps.open") is rejected with 403 before cloning
+    const denied = await env.callCapability(
+      "repos.clone",
+      {
+        repo: "tinwritescode/guarded-repo",
+        parentDir: env.scanRoot,
+        directoryName: "should-not-exist",
+        openAppId: "zed",
+      },
+      "clone-only",
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.body).toMatchObject({ ok: false, code: "CAPABILITY_NOT_ALLOWED" });
+    expect(cloneInvoked).toBe(false);
+    expect(env.recordedCommands).toHaveLength(0);
+
+    // Same script CAN clone when openAppId is omitted
+    const allowed = await env.callCapability(
+      "repos.clone",
+      {
+        repo: "tinwritescode/guarded-repo",
+        parentDir: env.scanRoot,
+        directoryName: "cloned-without-open",
+      },
+      "clone-only",
+    );
+    expect(allowed.status).toBe(200);
+    expect(cloneInvoked).toBe(true);
+    expect(env.recordedCommands).toHaveLength(0);
   });
 
   it("records error status over SSE and GET /api/clones/:cloneId when git clone fails, and auto-links clones outside scanRoots", async () => {

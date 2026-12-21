@@ -218,6 +218,19 @@
     <main>
       <div id="ws-error" class="ws-error" hidden></div>
 
+      <section id="ws-permission-section" class="ws-card" hidden>
+        <h2>Permission Required</h2>
+        <p class="ws-empty">
+          websmith needs the browser's <strong>User Scripts</strong> permission to register and run
+          your Workspace Scripts.
+        </p>
+        <div class="ws-actions">
+          <button id="ws-grant-permission-btn" type="button" class="primary">
+            Grant User Scripts Permission
+          </button>
+        </div>
+      </section>
+
       <section id="ws-pair-section" class="ws-card">
         <h2>Pair with local Daemon</h2>
         <form id="ws-pair-form">

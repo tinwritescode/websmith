@@ -57,6 +57,11 @@ export interface WebExtAlarm {
   readonly name: string;
 }
 
+export interface WebExtPermissionsQuery {
+  readonly permissions?: string[];
+  readonly origins?: string[];
+}
+
 export interface WebExtApi {
   readonly userScripts: {
     configureWorld?(properties: UserScriptWorldConfig): Promise<void>;
@@ -64,6 +69,10 @@ export interface WebExtApi {
     register(scripts: RegisteredUserScript[]): Promise<void>;
     update?(scripts: RegisteredUserScript[]): Promise<void>;
     unregister(filter?: { readonly ids?: string[] }): Promise<void>;
+  };
+  readonly permissions?: {
+    contains(permissions: WebExtPermissionsQuery): Promise<boolean>;
+    request(permissions: WebExtPermissionsQuery): Promise<boolean>;
   };
   readonly runtime: {
     readonly onStartup: WebExtEvent<() => void>;
@@ -104,6 +113,7 @@ export interface WebExtApi {
 
 interface RawBrowserNamespace {
   userScripts?: WebExtApi["userScripts"];
+  permissions?: WebExtApi["permissions"];
   runtime?: WebExtApi["runtime"];
   storage?: WebExtApi["storage"];
   tabs?: WebExtApi["tabs"];
@@ -121,12 +131,13 @@ export function createBrowserWebExtApi(): WebExtApi {
   const localStorage = ns?.storage?.local;
   const tabs = ns?.tabs;
   const alarms = ns?.alarms;
+  const permissions = ns?.permissions;
 
-  if (!runtime || !localStorage || !tabs || !alarms) {
+  if (!ns || !runtime || !localStorage || !tabs || !alarms) {
     throw new Error("WebExtension APIs (browser/chrome) are not available in this environment");
   }
 
-  const userScripts = ns?.userScripts ?? {
+  const fallbackUserScripts: WebExtApi["userScripts"] = {
     async getScripts() {
       return [];
     },
@@ -138,19 +149,45 @@ export function createBrowserWebExtApi(): WebExtApi {
     async unregister() {},
   };
 
-  const configureWorld = userScripts.configureWorld;
-  const updateUserScripts = userScripts.update;
-  const sendTabMessage = tabs.sendMessage;
-  const clearAlarm = alarms.clear;
+  const getUserScripts = (): WebExtApi["userScripts"] => ns.userScripts ?? fallbackUserScripts;
 
   return {
     userScripts: {
-      ...(configureWorld ? { configureWorld: (properties) => configureWorld(properties) } : {}),
-      getScripts: (filter) => userScripts.getScripts(filter),
-      register: (scripts) => userScripts.register(scripts),
-      ...(updateUserScripts ? { update: (scripts) => updateUserScripts(scripts) } : {}),
-      unregister: (filter) => userScripts.unregister(filter),
+      configureWorld: async (properties) => {
+        const us = ns.userScripts;
+        if (us && typeof us.configureWorld === "function") {
+          await us.configureWorld(properties);
+        }
+      },
+      getScripts: (filter) => {
+        const us = getUserScripts();
+        return Promise.resolve(filter === undefined ? us.getScripts() : us.getScripts(filter));
+      },
+      register: (scripts) => Promise.resolve(getUserScripts().register(scripts)),
+      ...(ns.userScripts && typeof ns.userScripts.update === "function"
+        ? {
+            update: (scripts) => {
+              const us = getUserScripts();
+              if (typeof us.update === "function") {
+                return Promise.resolve(us.update(scripts));
+              }
+              return Promise.resolve();
+            },
+          }
+        : {}),
+      unregister: (filter) => {
+        const us = getUserScripts();
+        return Promise.resolve(filter === undefined ? us.unregister() : us.unregister(filter));
+      },
     },
+    ...(permissions
+      ? {
+          permissions: {
+            contains: (query) => Promise.resolve(permissions.contains(query)),
+            request: (query) => Promise.resolve(permissions.request(query)),
+          },
+        }
+      : {}),
     runtime: {
       onStartup: runtime.onStartup,
       onInstalled: runtime.onInstalled,
@@ -162,7 +199,8 @@ export function createBrowserWebExtApi(): WebExtApi {
     },
     storage: {
       local: {
-        get: (keys) => Promise.resolve(localStorage.get(keys)),
+        get: (keys) =>
+          Promise.resolve(keys === undefined ? localStorage.get() : localStorage.get(keys)),
         set: (items) => Promise.resolve(localStorage.set(items)),
         remove: (keys) => Promise.resolve(localStorage.remove(keys)),
       },
@@ -170,17 +208,30 @@ export function createBrowserWebExtApi(): WebExtApi {
     tabs: {
       query: (queryInfo) => Promise.resolve(tabs.query(queryInfo)),
       reload: (tabId) => Promise.resolve(tabs.reload(tabId)),
-      ...(sendTabMessage
+      ...(typeof tabs.sendMessage === "function"
         ? {
-            sendMessage: <TResponse = unknown>(tabId: number, message: unknown) =>
-              Promise.resolve(sendTabMessage<TResponse>(tabId, message)),
+            sendMessage: <TResponse = unknown>(tabId: number, message: unknown) => {
+              if (typeof tabs.sendMessage !== "function") {
+                return Promise.resolve(undefined as TResponse);
+              }
+              return Promise.resolve(tabs.sendMessage<TResponse>(tabId, message));
+            },
           }
         : {}),
       onUpdated: tabs.onUpdated,
     },
     alarms: {
       create: (name, alarmInfo) => alarms.create(name, alarmInfo),
-      ...(clearAlarm ? { clear: (name: string) => Promise.resolve(clearAlarm(name)) } : {}),
+      ...(typeof alarms.clear === "function"
+        ? {
+            clear: (name: string) => {
+              if (typeof alarms.clear !== "function") {
+                return Promise.resolve(false);
+              }
+              return Promise.resolve(alarms.clear(name));
+            },
+          }
+        : {}),
       onAlarm: alarms.onAlarm,
     },
   };

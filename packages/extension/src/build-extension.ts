@@ -23,8 +23,8 @@ function createSharedManifestFields(version: string) {
     name: "websmith",
     version,
     description: "Agent-friendly, multi-browser web script platform with a secure local bridge",
-    permissions: ["userScripts", "storage", "alarms", "tabs"],
-    host_permissions: ["http://127.0.0.1/*"],
+    permissions: ["storage", "alarms", "tabs"],
+    host_permissions: ["http://127.0.0.1/*", "http://*/*", "https://*/*"],
     action: {
       default_title: "websmith",
       default_popup: "popup.html",
@@ -33,8 +33,10 @@ function createSharedManifestFields(version: string) {
 }
 
 export function createChromiumManifest(version: string): Record<string, unknown> {
+  const shared = createSharedManifestFields(version);
   return {
-    ...createSharedManifestFields(version),
+    ...shared,
+    permissions: ["userScripts", ...shared.permissions],
     minimum_chrome_version: "120",
     background: {
       service_worker: "background.js",
@@ -46,6 +48,7 @@ export function createChromiumManifest(version: string): Record<string, unknown>
 export function createFirefoxManifest(version: string): Record<string, unknown> {
   return {
     ...createSharedManifestFields(version),
+    optional_permissions: ["userScripts"],
     background: {
       scripts: ["background.js"],
       type: "module",
