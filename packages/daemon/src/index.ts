@@ -1,4 +1,13 @@
 export {
+  AppsListInputSchema,
+  type AppsListResult,
+  type AppsOpenInput,
+  AppsOpenInputSchema,
+  type AppsOpenResult,
+  executeAppOpen,
+  registerAppCapabilities,
+} from "./capabilities/apps.js";
+export {
   type CapabilityContext,
   type CapabilityHandler,
   CapabilityRegistry,
@@ -7,6 +16,27 @@ export {
   type ReloadHook,
   type ReloadHookContext,
 } from "./capabilities/registry.js";
+export {
+  type CloneStage,
+  type CloneStatus,
+  CloneTracker,
+  type CloneUrlResolver,
+  createCloneStatusRoute,
+  createCloneTracker,
+  type RegisterRepoCapabilitiesOptions,
+  ReposCloneInputSchema,
+  type ReposCloneResult,
+  ReposFindInputSchema,
+  ReposLinkInputSchema,
+  type ReposLinkResult,
+  ReposPickFolderInputSchema,
+  type ReposPickFolderResult,
+  ReposPinInputSchema,
+  type ReposPinResult,
+  ReposUnlinkInputSchema,
+  type ReposUnlinkResult,
+  registerRepoCapabilities,
+} from "./capabilities/repos.js";
 export {
   type BuildLaunchAgentPlistOptions,
   buildLaunchAgentPlist,
@@ -32,6 +62,22 @@ export {
   type LogBufferOptions,
   type LogQueryOptions,
 } from "./log-buffer.js";
+export {
+  isValidRepoSlug,
+  normalizeGitHubRemoteUrl,
+  normalizeRepoSlug,
+  REPO_SLUG_PATTERN,
+  RepoSlugSchema,
+} from "./repos/remote-url.js";
+export {
+  canonicalizeExistingPath,
+  createRepoIndex,
+  isExistingDirectory,
+  type RepoFindOptions,
+  type RepoFindResult,
+  RepoIndex,
+  type RepoMatch,
+} from "./repos/repo-index.js";
 export {
   type CreateDaemonOptions,
   createDaemon,
