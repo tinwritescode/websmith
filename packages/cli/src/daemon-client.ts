@@ -6,7 +6,11 @@ import {
   resolveLocalConfigPath,
   tryReadLocalConfig,
 } from "@websmith/core";
-import { LOOPBACK_HOST } from "@websmith/daemon";
+import {
+  type CustomActionLoadError,
+  LOOPBACK_HOST,
+  type LoadedCustomActionSummary,
+} from "@websmith/daemon";
 import { CliRuntimeError, CliUsageError, CliValidationError } from "./types.js";
 
 export interface DaemonHealthResponse {
@@ -31,6 +35,8 @@ export interface DaemonStatusResponse {
   readonly sseClients: number;
   readonly logCount: number;
   readonly registeredCapabilities: string[];
+  readonly actions?: LoadedCustomActionSummary[];
+  readonly actionErrors?: CustomActionLoadError[];
 }
 
 export interface DaemonScriptSummary {
@@ -58,6 +64,8 @@ export interface DaemonDeployResponse {
     readonly byteLength: number;
     readonly warnings: string[];
   }>;
+  readonly actions?: LoadedCustomActionSummary[];
+  readonly actionErrors?: CustomActionLoadError[];
 }
 
 export interface DaemonToggleResponse {

@@ -28,11 +28,14 @@ import {
   ZodError,
 } from "@websmith/core";
 import { z } from "zod";
+import { createHttpFetchCapability } from "./capabilities/http-fetch.js";
 import {
   type CapabilityContext,
   type CapabilityRegistry,
   createCapabilityRegistry,
 } from "./capabilities/registry.js";
+import { createStorageCapabilities } from "./capabilities/storage.js";
+import { createCustomActionLoader } from "./custom-actions/loader.js";
 import { type LogAppendInput, LogBuffer } from "./log-buffer.js";
 import { SseHub } from "./sse.js";
 import {
@@ -292,6 +295,26 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
 
   const expectedTokenHash = sha256(pairingToken);
   const registry = options.registry ?? createCapabilityRegistry();
+  const [storageGet, storageSet, storageDelete] = createStorageCapabilities();
+  if (!registry.has("http.fetch")) {
+    registry.registerCapability(createHttpFetchCapability());
+  }
+  if (!registry.has("storage.get")) {
+    registry.registerCapability(storageGet);
+  }
+  if (!registry.has("storage.set")) {
+    registry.registerCapability(storageSet);
+  }
+  if (!registry.has("storage.delete")) {
+    registry.registerCapability(storageDelete);
+  }
+  const customActionLoader = createCustomActionLoader(workspacePath);
+  registry.registerDynamicCapabilityResolver((capability) =>
+    customActionLoader.resolveCapability(capability),
+  );
+  registry.onReload(async () => {
+    await customActionLoader.reload();
+  });
   const osRunner = options.osRunner ?? createDefaultOsRunner();
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const logBuffer = new LogBuffer({
@@ -425,6 +448,8 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
         byteLength: b.byteLength,
         warnings: b.warnings,
       })),
+      actions: customActionLoader.listActions(),
+      actionErrors: customActionLoader.listErrors(),
     });
   }
 
@@ -657,6 +682,9 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
     if (method === "GET" && pathname === "/api/status") {
       const all = sortedBundles();
       const enabledCount = all.filter((b) => b.manifest.enabled).length;
+      const registeredCapabilities = Array.from(
+        new Set([...registry.listRegistered(), ...customActionLoader.listCapabilityIds()]),
+      ).sort((a, b) => a.localeCompare(b));
       sendJson(res, 200, {
         ok: true,
         version: DAEMON_VERSION,
@@ -671,7 +699,9 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
         enabledScriptCount: enabledCount,
         sseClients: sseHub.clientCount(),
         logCount: logBuffer.size(),
-        registeredCapabilities: registry.listRegistered(),
+        registeredCapabilities,
+        actions: customActionLoader.listActions(),
+        actionErrors: customActionLoader.listErrors(),
       });
       return;
     }
@@ -797,6 +827,7 @@ export async function createDaemon(options: CreateDaemonOptions = {}): Promise<D
       }
 
       await loadAllBundles();
+      await customActionLoader.reload();
       startedAtMs = Date.now();
       startedAt = new Date(startedAtMs).toISOString();
 

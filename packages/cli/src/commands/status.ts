@@ -63,6 +63,10 @@ export async function runStatusCommand(argv: readonly string[], io: CliIo): Prom
             sseClients: probe.status.sseClients,
             logCount: probe.status.logCount,
             uptimeMs: probe.status.uptimeMs,
+            ...(probe.status.actions !== undefined ? { actions: probe.status.actions } : {}),
+            ...(probe.status.actionErrors !== undefined
+              ? { actionErrors: probe.status.actionErrors }
+              : {}),
           }
         : {}),
     },
@@ -83,6 +87,13 @@ export async function runStatusCommand(argv: readonly string[], io: CliIo): Prom
     io.stdout(
       `Scripts: ${probe.status.enabledScriptCount}/${probe.status.scriptCount} enabled | SSE clients: ${probe.status.sseClients} | Logs: ${probe.status.logCount}\n`,
     );
+    const actionCount = probe.status.actions?.length ?? 0;
+    const actionErrorCount = probe.status.actionErrors?.length ?? 0;
+    if (actionCount > 0 || actionErrorCount > 0) {
+      io.stdout(
+        `Custom Actions: ${actionCount} loaded${actionErrorCount > 0 ? ` (${actionErrorCount} error${actionErrorCount === 1 ? "" : "s"})` : ""}\n`,
+      );
+    }
   }
   io.stdout(
     `LaunchAgent: ${launchAgent.installed ? "installed" : "not installed"}${launchAgent.loaded ? " (loaded)" : ""}\n`,

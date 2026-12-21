@@ -1,4 +1,8 @@
 export {
+  type BundledCustomActionSource,
+  bundleCustomActionFile,
+} from "./action-bundler.js";
+export {
   type BuildAllScriptsOptions,
   type BuildScriptOptions,
   type BundledScript,

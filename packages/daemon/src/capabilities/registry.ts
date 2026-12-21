@@ -4,7 +4,6 @@ import {
   formatZodError,
   type LocalConfig,
   type WorkspaceConfig,
-  ZodError,
 } from "@websmith/core";
 import type { z } from "zod";
 import { DaemonError, type OsRunner } from "../types.js";
@@ -27,8 +26,8 @@ export interface CapabilityContext {
 
 export interface CapabilityHandler<TInput = unknown, TOutput = unknown> {
   readonly id: CapabilityId;
-  readonly inputSchema?: z.ZodType<TInput>;
-  readonly outputSchema?: z.ZodType<TOutput>;
+  readonly inputSchema?: z.ZodType<TInput, z.ZodTypeDef, unknown>;
+  readonly outputSchema?: z.ZodType<TOutput, z.ZodTypeDef, unknown>;
   readonly handle: (input: TInput, ctx: CapabilityContext) => Promise<TOutput> | TOutput;
 }
 
@@ -57,6 +56,10 @@ export class CapabilityRegistry {
 
   unregisterCapability(id: CapabilityId): boolean {
     return this.handlers.delete(id);
+  }
+
+  has(id: CapabilityId): boolean {
+    return this.handlers.has(id);
   }
 
   registerDynamicCapabilityResolver(resolver: DynamicCapabilityResolver): () => void {
@@ -119,37 +122,31 @@ export class CapabilityRegistry {
 
     let validatedInput: unknown = payload;
     if (handler.inputSchema) {
-      try {
-        validatedInput = handler.inputSchema.parse(payload);
-      } catch (error) {
-        if (error instanceof ZodError) {
-          throw new DaemonError(
-            400,
-            "INVALID_PAYLOAD",
-            `Invalid payload for capability "${capability}"`,
-            { issues: formatZodError(error) },
-          );
-        }
-        throw error;
+      const parsed = handler.inputSchema.safeParse(payload);
+      if (!parsed.success) {
+        throw new DaemonError(
+          400,
+          "INVALID_PAYLOAD",
+          `Invalid payload for capability "${capability}"`,
+          { issues: formatZodError(parsed.error) },
+        );
       }
+      validatedInput = parsed.data;
     }
 
     const rawOutput = await handler.handle(validatedInput, ctx);
 
     if (handler.outputSchema) {
-      try {
-        return handler.outputSchema.parse(rawOutput);
-      } catch (error) {
-        if (error instanceof ZodError) {
-          throw new DaemonError(
-            500,
-            "INVALID_CAPABILITY_OUTPUT",
-            `Capability "${capability}" returned output failing its schema`,
-            { issues: formatZodError(error) },
-          );
-        }
-        throw error;
+      const parsedOutput = handler.outputSchema.safeParse(rawOutput);
+      if (!parsedOutput.success) {
+        throw new DaemonError(
+          500,
+          "INVALID_CAPABILITY_OUTPUT",
+          `Capability "${capability}" returned output failing its schema`,
+          { issues: formatZodError(parsedOutput.error) },
+        );
       }
+      return parsedOutput.data;
     }
 
     return rawOutput;

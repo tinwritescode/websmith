@@ -1,4 +1,15 @@
 export {
+  ALLOWED_HTTP_METHODS,
+  createHttpFetchCapability,
+  DEFAULT_HTTP_FETCH_TIMEOUT_MS,
+  type HttpFetchInput,
+  HttpFetchInputSchema,
+  type HttpFetchMethod,
+  type HttpFetchOutput,
+  HttpFetchOutputSchema,
+  MAX_HTTP_FETCH_TIMEOUT_MS,
+} from "./capabilities/http-fetch.js";
+export {
   type CapabilityContext,
   type CapabilityHandler,
   CapabilityRegistry,
@@ -7,6 +18,38 @@ export {
   type ReloadHook,
   type ReloadHookContext,
 } from "./capabilities/registry.js";
+export {
+  createStorageCapabilities,
+  type JsonPrimitive,
+  type JsonValue,
+  JsonValueSchema,
+  STORAGE_NAMESPACE_PATTERN,
+  type StorageDeleteInput,
+  StorageDeleteInputSchema,
+  type StorageDeleteOutput,
+  StorageDeleteOutputSchema,
+  type StorageGetInput,
+  StorageGetInputSchema,
+  type StorageGetOutput,
+  StorageGetOutputSchema,
+  StorageKeySchema,
+  StorageNamespaceSchema,
+  type StorageSetInput,
+  StorageSetInputSchema,
+  type StorageSetOutput,
+  StorageSetOutputSchema,
+} from "./capabilities/storage.js";
+export {
+  CUSTOM_ACTION_NAME_PATTERN,
+  type CustomActionDefinition,
+  type CustomActionLoadError,
+  CustomActionLoader,
+  type CustomActionValidationResult,
+  createCustomActionLoader,
+  defineCustomAction,
+  type LoadedCustomActionSummary,
+  validateWorkspaceActions,
+} from "./custom-actions/index.js";
 export {
   type BuildLaunchAgentPlistOptions,
   buildLaunchAgentPlist,
