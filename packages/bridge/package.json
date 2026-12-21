@@ -1,0 +1,21 @@
+{
+  "name": "@websmith/bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Injected runtime Bridge SDK for websmith Scripts (capability RPC, logging, Shadow DOM, SPA navigation, error forwarding)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>websmith</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --surface: #f6f8fa;
+        --border: #d0d7de;
+        --text: #1f2328;
+        --muted: #656d76;
+        --accent: #0969da;
+        --ok: #1a7f37;
+        --warn: #9a6700;
+        --err: #cf222e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d1117;
+          --surface: #161b22;
+          --border: #30363d;
+          --text: #e6edf3;
+          --muted: #8b949e;
+          --accent: #2f81f7;
+          --ok: #3fb950;
+          --warn: #d29922;
+          --err: #f85149;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 340px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        font-size: 13px;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .ws-brand {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .ws-badge {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+      }
+      .ws-badge[data-status="connected"] {
+        color: var(--ok);
+        border-color: var(--ok);
+      }
+      .ws-badge[data-status="disconnected"] {
+        color: var(--warn);
+        border-color: var(--warn);
+      }
+      .ws-badge[data-status="unpaired"] {
+        color: var(--muted);
+      }
+      main {
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .ws-error {
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--err);
+        color: var(--err);
+        font-size: 12px;
+      }
+      .ws-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ws-card h2 {
+        margin: 0;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+      }
+      .ws-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .ws-field label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .ws-field input {
+        width: 100%;
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text);
+        font-size: 12px;
+      }
+      .ws-actions {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+      .ws-url {
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+      ul.ws-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .ws-script-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+      }
+      .ws-script-name {
+        font-weight: 500;
+      }
+      .ws-script-meta {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .ws-empty {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0;
+      }
+      .ws-switch {
+        position: relative;
+        display: inline-block;
+        width: 34px;
+        height: 18px;
+        flex-shrink: 0;
+      }
+      .ws-switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .ws-slider {
+        position: absolute;
+        inset: 0;
+        background: var(--border);
+        border-radius: 999px;
+        transition: background 0.15s ease;
+        cursor: pointer;
+      }
+      .ws-slider::before {
+        content: "";
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        left: 2px;
+        top: 2px;
+        border-radius: 50%;
+        background: #ffffff;
+        transition: transform 0.15s ease;
+      }
+      .ws-switch input:checked + .ws-slider {
+        background: var(--ok);
+      }
+      .ws-switch input:checked + .ws-slider::before {
+        transform: translateX(16px);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="ws-brand">websmith</span>
+      <span id="ws-status-badge" class="ws-badge" data-status="unpaired">Not paired</span>
+    </header>
+    <main>
+      <div id="ws-error" class="ws-error" hidden></div>
+
+      <section id="ws-pair-section" class="ws-card">
+        <h2>Pair with local Daemon</h2>
+        <form id="ws-pair-form">
+          <div class="ws-field">
+            <label for="ws-daemon-url">Daemon URL (loopback only)</label>
+            <input id="ws-daemon-url" type="url" value="http://127.0.0.1:47821" required />
+          </div>
+          <div class="ws-field" style="margin-top: 8px">
+            <label for="ws-pairing-token">Pairing Token or Pair Link</label>
+            <input
+              id="ws-pairing-token"
+              type="password"
+              autocomplete="off"
+              placeholder="Paste Pairing Token or pair URL"
+              required
+            />
+          </div>
+          <div class="ws-actions" style="margin-top: 10px">
+            <button type="submit" class="primary">Pair Daemon</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="ws-paired-bar" class="ws-actions" hidden>
+        <button id="ws-sync-btn" type="button" class="primary">Sync Scripts</button>
+        <button id="ws-unpair-btn" type="button">Disconnect</button>
+      </section>
+
+      <section class="ws-card">
+        <h2>Active Tab Scripts</h2>
+        <div id="ws-active-url" class="ws-url">Loading...</div>
+        <p id="ws-matching-empty" class="ws-empty">No Scripts match the current tab.</p>
+        <ul id="ws-matching-list" class="ws-list"></ul>
+      </section>
+
+      <section class="ws-card">
+        <h2>All Workspace Scripts</h2>
+        <ul id="ws-all-list" class="ws-list"></ul>
+      </section>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
