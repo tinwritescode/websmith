@@ -6,6 +6,7 @@ import { runInitCommand } from "./commands/init.js";
 import { runListCommand } from "./commands/list.js";
 import { runLogsCommand } from "./commands/logs.js";
 import { runNewCommand } from "./commands/new.js";
+import { runSkillCommand } from "./commands/skill.js";
 import { runStatusCommand } from "./commands/status.js";
 import { runToggleCommand } from "./commands/toggle.js";
 import { runValidateCommand } from "./commands/validate.js";
@@ -34,6 +35,7 @@ Commands:
   logs                 Inspect recent Script runtime logs from Daemon
   status               Show overall Workspace, Daemon, and LaunchAgent status
   daemon <cmd>         Manage Daemon lifecycle (start, status, install, uninstall)
+  skill <cmd>          Install the bundled Agent Skill (SKILL.md)
 
 Global Options:
   --workspace <path>      Override Workspace path
@@ -56,6 +58,7 @@ const COMMANDS: Record<string, CommandHandler> = {
   logs: runLogsCommand,
   status: runStatusCommand,
   daemon: runDaemonCommand,
+  skill: runSkillCommand,
 };
 
 function hasJsonFlag(argv: readonly string[]): boolean {
