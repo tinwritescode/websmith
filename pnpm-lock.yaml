@@ -26,12 +26,24 @@ importers:
       '@websmith/core':
         specifier: workspace:*
         version: link:../core
+      '@websmith/daemon':
+        specifier: workspace:*
+        version: link:../daemon
 
   packages/core:
     dependencies:
       esbuild:
         specifier: ^0.25.5
         version: 0.25.12
+      zod:
+        specifier: ^3.25.0
+        version: 3.25.76
+
+  packages/daemon:
+    dependencies:
+      '@websmith/core':
+        specifier: workspace:*
+        version: link:../core
       zod:
         specifier: ^3.25.0
         version: 3.25.76

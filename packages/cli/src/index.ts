@@ -1,6 +1,20 @@
 export { extractCommand, parseCommandArgs } from "./args.js";
 export { MAIN_HELP, runCli } from "./cli.js";
 export {
+  type DaemonDeployResponse,
+  type DaemonHealthResponse,
+  type DaemonLogsResponse,
+  type DaemonProbeResult,
+  type DaemonScriptSummary,
+  type DaemonScriptsResponse,
+  type DaemonStatusResponse,
+  type DaemonToggleResponse,
+  daemonBaseUrl,
+  probeDaemon,
+  requestDaemon,
+  requireLocalConfig,
+} from "./daemon-client.js";
+export {
   CLI_VERSION,
   CliError,
   type CliIo,

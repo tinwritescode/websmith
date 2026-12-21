@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@websmith/core": "workspace:*"
+    "@websmith/core": "workspace:*",
+    "@websmith/daemon": "workspace:*"
   }
 }

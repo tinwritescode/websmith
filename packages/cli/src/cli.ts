@@ -1,7 +1,13 @@
 import { extractCommand } from "./args.js";
 import { runBuildCommand } from "./commands/build.js";
+import { runDaemonCommand } from "./commands/daemon.js";
+import { runDeployCommand } from "./commands/deploy.js";
 import { runInitCommand } from "./commands/init.js";
+import { runListCommand } from "./commands/list.js";
+import { runLogsCommand } from "./commands/logs.js";
 import { runNewCommand } from "./commands/new.js";
+import { runStatusCommand } from "./commands/status.js";
+import { runToggleCommand } from "./commands/toggle.js";
 import { runValidateCommand } from "./commands/validate.js";
 import {
   CLI_VERSION,
@@ -22,6 +28,12 @@ Commands:
   new <id>             Scaffold a new Script folder
   validate [id]        Validate Workspace config and Script Manifests
   build [id]           Bundle one or all Workspace Scripts via esbuild
+  deploy [id]          Re-bundle and broadcast live Script updates via Daemon
+  list                 List Workspace Scripts and live Daemon status
+  toggle <id>          Enable, disable, or flip a Script via Daemon
+  logs                 Inspect recent Script runtime logs from Daemon
+  status               Show overall Workspace, Daemon, and LaunchAgent status
+  daemon <cmd>         Manage Daemon lifecycle (start, status, install, uninstall)
 
 Global Options:
   --workspace <path>      Override Workspace path
@@ -38,6 +50,12 @@ const COMMANDS: Record<string, CommandHandler> = {
   new: runNewCommand,
   validate: runValidateCommand,
   build: runBuildCommand,
+  deploy: runDeployCommand,
+  list: runListCommand,
+  toggle: runToggleCommand,
+  logs: runLogsCommand,
+  status: runStatusCommand,
+  daemon: runDaemonCommand,
 };
 
 function hasJsonFlag(argv: readonly string[]): boolean {
